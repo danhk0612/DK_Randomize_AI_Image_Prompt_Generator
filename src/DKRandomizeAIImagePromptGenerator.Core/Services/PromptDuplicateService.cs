@@ -69,8 +69,9 @@ public sealed class PromptDuplicateService
     }
 
     public IReadOnlyList<PromptDuplicatePair> FindPairs(
-        IEnumerable<PromptItem> items)
+        IEnumerable<PromptItem> items, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var entries = items
             .Select(item => (Item: item, Signature: CreateSignature(
                 item.PositivePrompt,
@@ -82,10 +83,12 @@ public sealed class PromptDuplicateService
 
         for (var firstIndex = 0; firstIndex < entries.Length; firstIndex++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             for (var secondIndex = firstIndex + 1;
                  secondIndex < entries.Length;
                  secondIndex++)
             {
+                if ((secondIndex & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
                 var first = entries[firstIndex];
                 var second = entries[secondIndex];
                 var exact = IsExact(first.Signature, second.Signature);

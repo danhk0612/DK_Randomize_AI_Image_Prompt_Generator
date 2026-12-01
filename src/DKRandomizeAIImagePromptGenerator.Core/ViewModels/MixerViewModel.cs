@@ -243,7 +243,7 @@ public sealed class MixerViewModel
         return true;
     }
 
-    public void UpsertAvailableItem(PromptItem item)
+    public bool UpsertAvailableItem(PromptItem item)
     {
         var available = GetAvailableCollection(item.Category);
         var availableIndex = IndexOfPrompt(available, item.Id);
@@ -263,7 +263,11 @@ public sealed class MixerViewModel
         {
             item.IsMixerEnabled = selected[selectedIndex].IsMixerEnabled;
             selected[selectedIndex] = item;
+            RecomposeCurrent();
+            return true;
         }
+
+        return false;
     }
 
     public bool RemoveAvailableItem(PromptCategory category, Guid promptId)
@@ -354,6 +358,41 @@ public sealed class MixerViewModel
                 BuildSelection(PromptCategory.Additional, allowRandom: true)));
 
         Apply(result);
+    }
+
+    public void RandomizeDirectSelection(PromptCategory category)
+    {
+        if (GetMode(category) != PromptSelectionMode.Fixed) return;
+        var selected = GetSelectedCollection(category);
+        var pool = selected.ToArray();
+        Random.Shared.Shuffle(pool);
+        var active = pool.Take(GetRandomCount(category)).Select(item => item.Id).ToHashSet();
+        foreach (var item in selected)
+        {
+            item.IsMixerEnabled = active.Contains(item.Id);
+        }
+        RecomposeCurrent();
+    }
+
+    public IReadOnlyList<MixerCopySection> GetCopySections()
+    {
+        IEnumerable<PromptItem> Active(PromptCategory category) =>
+            GetSelectedCollection(category).Where(item =>
+                GetMode(category) != PromptSelectionMode.Disabled && item.IsMixerEnabled);
+
+        var common = Active(PromptCategory.Artist).Concat(Active(PromptCategory.Additional)).ToArray();
+        var sections = new List<MixerCopySection>();
+        if (common.Length > 0)
+        {
+            sections.Add(new("공통", CombinationService.Compose(common, item => item.PositivePrompt),
+                CombinationService.Compose(common, item => item.NegativePrompt)));
+        }
+        foreach (var (character, index) in Active(PromptCategory.Character).Select((item, i) => (item, i)))
+        {
+            sections.Add(new($"캐릭터 {index + 1} · {character.Title}",
+                character.PositivePrompt.Trim(), character.NegativePrompt.Trim()));
+        }
+        return sections;
     }
 
     public void RandomizeCategory(PromptCategory category)
@@ -468,7 +507,7 @@ public sealed class MixerViewModel
         }
     }
 
-    private void RecomposeCurrent()
+    public void RecomposeCurrent()
     {
         var result = _combinationService.Combine(
             GetAllItems(),
@@ -650,4 +689,10 @@ public sealed class MixerViewModel
                 break;
         }
     }
+}
+
+public sealed record MixerCopySection(string Title, string Positive, string Negative)
+{
+    public bool HasPositive => Positive.Length > 0;
+    public bool HasNegative => Negative.Length > 0;
 }

@@ -6,6 +6,15 @@ namespace DKRandomizeAIImagePromptGenerator.Tests;
 
 public sealed class PromptDuplicateServiceTests
 {
+    [Fact]
+    public void CanceledScanCanBeRetried()
+    {
+        var service = new PromptDuplicateService();
+        Assert.Throws<OperationCanceledException>(() =>
+            service.FindPairs(Array.Empty<PromptItem>(), new CancellationToken(canceled: true)));
+        Assert.Empty(service.FindPairs(Array.Empty<PromptItem>()));
+    }
+
     private readonly PromptDuplicateService _service = new();
 
     [Fact]

@@ -8,6 +8,35 @@ namespace DKRandomizeAIImagePromptGenerator.Tests;
 public sealed class PersistenceTests
 {
     [Fact]
+    public async Task SearchTreatsWildcardCharactersAsLiteralsInTextAndTags()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var db = new DatabaseService(AppDataPaths.Create(root));
+            await db.InitializeAsync();
+            var prompts = new PromptRepository(db);
+            foreach (var text in new[] { "blue_hair!50%", "blue hair!50x" })
+            {
+                var item = new PromptItem { Category = PromptCategory.Character, Title = text };
+                item.Tags.Add(text);
+                await prompts.CreateAsync(item);
+            }
+            foreach (var literal in new[] { "_", "%", "!50%" })
+            {
+                Assert.Equal("blue_hair!50%", (await prompts.SearchAsync(searchText: literal)).Single().Title);
+                Assert.Equal("blue_hair!50%", (await prompts.SearchAsync(tag: literal)).Single().Title);
+            }
+            Assert.Equal(2, (await prompts.SearchAsync(tag: "hair")).Count);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task PromptRepositoryCreateReadAndTagSearchPreserveData()
     {
         var (root, database) = await CreateDatabaseAsync();

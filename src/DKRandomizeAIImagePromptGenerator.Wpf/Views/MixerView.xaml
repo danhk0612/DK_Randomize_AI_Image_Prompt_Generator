@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:conv="clr-namespace:DKRandomizeAIImagePromptGenerator.Wpf.Converters">
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <conv:ImagePathConverter x:Key="ImagePathConverter" />
 
         <Style x:Key="SelectedPromptListItemStyle"
@@ -148,6 +149,14 @@
                             <Button Content="아래" Tag="Character" Margin="6,0,0,0" Click="MoveDown_Click" />
                         </WrapPanel>
 
+                        <WrapPanel Margin="0,6,0,0" Visibility="{Binding IsChecked, ElementName=CharacterDirectRadio, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ComboBox x:Name="CharacterDirectCount" Width="60" Tag="Character"
+                                      SelectionChanged="RandomCountCombo_SelectionChanged" AutomationProperties.Name="캐릭터 직접 선택 추첨 개수" />
+                            <Button x:Name="CharacterDirectDraw" Content="선택 목록에서 랜덤" Tag="Character"
+                                    Margin="6,0,0,0" Click="DirectDraw_Click"
+                                    ToolTip="등록 순서를 유지하고 뽑힌 항목만 활성화합니다." />
+                        </WrapPanel>
+
                         <StackPanel x:Name="CharacterRandomControls" Margin="0,10,0,0">
                             <WrapPanel>
                                 <TextBlock Text="랜덤 개수" VerticalAlignment="Center" />
@@ -227,6 +236,14 @@
                             <Button Content="제거" Tag="Artist" Margin="6,0,0,0" Click="RemoveSelected_Click" />
                             <Button Content="위" Tag="Artist" Margin="6,0,0,0" Click="MoveUp_Click" />
                             <Button Content="아래" Tag="Artist" Margin="6,0,0,0" Click="MoveDown_Click" />
+                        </WrapPanel>
+
+                        <WrapPanel Margin="0,6,0,0" Visibility="{Binding IsChecked, ElementName=ArtistDirectRadio, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ComboBox x:Name="ArtistDirectCount" Width="60" Tag="Artist"
+                                      SelectionChanged="RandomCountCombo_SelectionChanged" AutomationProperties.Name="작가 스타일 직접 선택 추첨 개수" />
+                            <Button x:Name="ArtistDirectDraw" Content="선택 목록에서 랜덤" Tag="Artist"
+                                    Margin="6,0,0,0" Click="DirectDraw_Click"
+                                    ToolTip="등록 순서를 유지하고 뽑힌 항목만 활성화합니다." />
                         </WrapPanel>
 
                         <StackPanel x:Name="ArtistRandomControls" Margin="0,10,0,0">
@@ -310,6 +327,14 @@
                             <Button Content="아래" Tag="Additional" Margin="6,0,0,0" Click="MoveDown_Click" />
                         </WrapPanel>
 
+                        <WrapPanel Margin="0,6,0,0" Visibility="{Binding IsChecked, ElementName=AdditionalDirectRadio, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ComboBox x:Name="AdditionalDirectCount" Width="60" Tag="Additional"
+                                      SelectionChanged="RandomCountCombo_SelectionChanged" AutomationProperties.Name="추가 직접 선택 추첨 개수" />
+                            <Button x:Name="AdditionalDirectDraw" Content="선택 목록에서 랜덤" Tag="Additional"
+                                    Margin="6,0,0,0" Click="DirectDraw_Click"
+                                    ToolTip="등록 순서를 유지하고 뽑힌 항목만 활성화합니다." />
+                        </WrapPanel>
+
                         <StackPanel x:Name="AdditionalRandomControls" Margin="0,10,0,0">
                             <WrapPanel>
                                 <TextBlock Text="랜덤 개수" VerticalAlignment="Center" />
@@ -342,6 +367,10 @@
                     HorizontalAlignment="Right"
                     Margin="0,16,0,0"
                     Click="RandomizeAll_Click" />
+
+            <Button x:Name="RecomposeButton" Content="새 내용으로 다시 조합" Visibility="Collapsed"
+                    HorizontalAlignment="Right" Margin="0,6,0,0" Click="Recompose_Click"
+                    ToolTip="직접 편집한 출력을 현재 선택 항목의 내용으로 교체합니다." />
 
             <Grid Margin="0,24,0,0">
                 <Grid.RowDefinitions>
@@ -383,6 +412,28 @@
                          VerticalScrollBarVisibility="Auto"
                          AutomationProperties.Name="Negative 결과" />
             </Grid>
+
+            <Expander Header="공통 · 캐릭터별 복사" Margin="0,16,0,0">
+                <StackPanel Margin="8">
+                    <TextBlock Text="현재 활성화된 원본 프롬프트를 선택 순서대로 복사합니다."
+                               Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                    <ItemsControl x:Name="CopySections">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,4">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Content="Positive 복사" Tag="{Binding Positive}" Click="CopySection_Click"
+                                                IsEnabled="{Binding HasPositive}" />
+                                        <Button Content="Negative 복사" Tag="{Binding Negative}" Click="CopySection_Click"
+                                                Margin="6,0,0,0" IsEnabled="{Binding HasNegative}" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Expander>
 
             <Grid Margin="0,16,0,0">
                 <Grid.ColumnDefinitions>

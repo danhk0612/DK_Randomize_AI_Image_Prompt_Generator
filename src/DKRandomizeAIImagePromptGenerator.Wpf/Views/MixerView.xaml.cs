@@ -55,6 +55,8 @@ public partial class MixerView : UserControl
             ViewModel.RestoreFromHistory(history);
             app.PendingHistoryRestore = null;
             SyncControls();
+            // Keep the editable history snapshot; later library edits compare against the source composition.
+            ViewModel.RecomposeCurrent();
             return;
         }
 
@@ -73,7 +75,20 @@ public partial class MixerView : UserControl
 
     public void NotifyPromptChanged(PromptItem item)
     {
-        ViewModel.UpsertAvailableItem(item);
+        var previousPositive = ViewModel.PositiveText;
+        var previousNegative = ViewModel.NegativeText;
+        if (!ViewModel.UpsertAvailableItem(item)) return;
+
+        bool keepPositive = PositiveOutput.Text != previousPositive;
+        bool keepNegative = NegativeOutput.Text != previousNegative;
+        if (!keepPositive) PositiveOutput.Text = ViewModel.PositiveText;
+        if (!keepNegative) NegativeOutput.Text = ViewModel.NegativeText;
+        if ((keepPositive && previousPositive != ViewModel.PositiveText) ||
+            (keepNegative && previousNegative != ViewModel.NegativeText))
+        {
+            RecomposeButton.Visibility = Visibility.Visible;
+        }
+        SyncControls(refreshOutputs: false);
     }
 
     public void NotifyPromptDeleted(PromptItem item)
@@ -184,7 +199,7 @@ public partial class MixerView : UserControl
         }
 
         ViewModel.SetRandomCount(category, count);
-        SyncControls();
+        if (ViewModel.GetMode(category) == PromptSelectionMode.Random) SyncControls();
     }
 
     private void OpenPicker_Click(object sender, RoutedEventArgs e)
@@ -238,7 +253,7 @@ public partial class MixerView : UserControl
             category,
             item.Id,
             checkBox.IsChecked == true);
-        SyncOutputs();
+        SyncControls();
     }
 
     private void SelectedThumbnail_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -431,6 +446,24 @@ public partial class MixerView : UserControl
         e.Handled = true;
     }
 
+    private void DirectDraw_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TryGetCategory(sender, out var category)) return;
+        ViewModel.RandomizeDirectSelection(category);
+        SyncControls();
+    }
+
+    private void Recompose_Click(object sender, RoutedEventArgs e) => SyncOutputs();
+
+    private void CopySection_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string text } && text.Length > 0)
+        {
+            Clipboard.SetText(text);
+            StatusText.Text = "선택한 구역의 프롬프트를 복사했습니다.";
+        }
+    }
+
     private void RandomizeCategory_Click(object sender, RoutedEventArgs e)
     {
         if (!TryGetCategory(sender, out var category) ||
@@ -476,7 +509,7 @@ public partial class MixerView : UserControl
         }
     }
 
-    private void SyncControls()
+    private void SyncControls(bool refreshOutputs = true)
     {
         if (!_initialized)
         {
@@ -497,6 +530,8 @@ public partial class MixerView : UserControl
                 CharacterDirectControls,
                 CharacterRandomControls,
                 CharacterRandomCountCombo,
+                CharacterDirectCount,
+                CharacterDirectDraw,
                 CharacterRandomTagsText);
 
             UpdateCategoryControls(
@@ -510,6 +545,8 @@ public partial class MixerView : UserControl
                 ArtistDirectControls,
                 ArtistRandomControls,
                 ArtistRandomCountCombo,
+                ArtistDirectCount,
+                ArtistDirectDraw,
                 ArtistRandomTagsText);
 
             UpdateCategoryControls(
@@ -523,9 +560,12 @@ public partial class MixerView : UserControl
                 AdditionalDirectControls,
                 AdditionalRandomControls,
                 AdditionalRandomCountCombo,
+                AdditionalDirectCount,
+                AdditionalDirectDraw,
                 AdditionalRandomTagsText);
 
-            SyncOutputs();
+            if (refreshOutputs) SyncOutputs();
+            else CopySections.ItemsSource = ViewModel.GetCopySections();
         }
         finally
         {
@@ -544,6 +584,8 @@ public partial class MixerView : UserControl
         Panel directControls,
         Panel randomControls,
         ComboBox randomCountCombo,
+        ComboBox directCount,
+        Button directDraw,
         TextBlock randomTagsText)
     {
         var mode = ViewModel.GetMode(category);
@@ -598,6 +640,9 @@ public partial class MixerView : UserControl
             : $"태그 AND: {string.Join(" + ", randomTags)}";
 
         var currentCount = ViewModel.GetRandomCount(category);
+        directCount.ItemsSource = Enumerable.Range(1, selectedCount).ToArray();
+        directCount.SelectedItem = Math.Min(currentCount, selectedCount);
+        directCount.IsEnabled = directDraw.IsEnabled = selectedCount > 0;
         var max = Math.Max(
             1,
             Math.Max(ViewModel.GetRandomCandidateCount(category), currentCount));
@@ -610,6 +655,8 @@ public partial class MixerView : UserControl
     {
         PositiveOutput.Text = ViewModel.PositiveText;
         NegativeOutput.Text = ViewModel.NegativeText;
+        CopySections.ItemsSource = ViewModel.GetCopySections();
+        RecomposeButton.Visibility = Visibility.Collapsed;
     }
 
     private ListBox GetSelectedList(PromptCategory category) => category switch

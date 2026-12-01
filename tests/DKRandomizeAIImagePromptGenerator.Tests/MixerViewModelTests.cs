@@ -10,6 +10,61 @@ namespace DKRandomizeAIImagePromptGenerator.Tests;
 public sealed class MixerViewModelTests
 {
     [Fact]
+    public async Task DirectDrawKeepsPoolOrderAndPersistsActiveSubset()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var db = new DatabaseService(AppDataPaths.Create(root));
+            await db.InitializeAsync();
+            var prompts = new PromptRepository(db);
+            var history = new HistoryRepository(db);
+            var mixer = new MixerViewModel(prompts, history, new CombinationService());
+            foreach (var category in Enum.GetValues<PromptCategory>())
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    await prompts.CreateAsync(new PromptItem { Category = category,
+                        Title = $"{category}{i}", PositivePrompt = $"p{category}{i}", NegativePrompt = $"n{category}{i}" });
+                }
+            }
+            await mixer.LoadAsync();
+            foreach (var category in Enum.GetValues<PromptCategory>())
+            {
+                var pool = mixer.GetAvailableItems(category).Take(3).ToArray();
+                mixer.SetSelectedItems(category, pool);
+                foreach (var item in pool) mixer.SetSelectedItemEnabled(category, item.Id, false);
+                mixer.SetRandomCount(category, 2);
+                mixer.RandomizeDirectSelection(category);
+                Assert.Equal(PromptSelectionMode.Fixed, mixer.GetMode(category));
+                Assert.Equal(pool.Select(item => item.Id), mixer.GetSelectedItems(category).Select(item => item.Id));
+                Assert.Equal(2, pool.Count(item => item.IsMixerEnabled));
+            }
+            var sections = mixer.GetCopySections();
+            Assert.Equal(3, sections.Count);
+            var common = mixer.SelectedArtists.Concat(mixer.SelectedAdditionals).Where(i => i.IsMixerEnabled);
+            Assert.Equal(string.Join(Environment.NewLine, common.Select(i => i.PositivePrompt)), sections[0].Positive);
+            Assert.Equal(mixer.SelectedCharacters.Where(i => i.IsMixerEnabled).Select(i => i.NegativePrompt),
+                sections.Skip(1).Select(s => s.Negative));
+            await mixer.SaveHistoryAsync(mixer.PositiveText, mixer.NegativeText);
+            var reloaded = new MixerViewModel(prompts, history, new CombinationService());
+            await reloaded.LoadAsync();
+            reloaded.RestoreFromHistory((await history.GetRecentAsync()).Single());
+            Assert.Equal(sections, reloaded.GetCopySections());
+            foreach (var category in Enum.GetValues<PromptCategory>())
+            {
+                Assert.Equal(mixer.GetSelectedItems(category).Select(i => (i.Id, i.IsMixerEnabled)),
+                    reloaded.GetSelectedItems(category).Select(i => (i.Id, i.IsMixerEnabled)));
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task DirectMultiSelectPreservesOrderAndUsesSingleNewlines()
     {
         var root = Path.Combine(

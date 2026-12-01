@@ -15,6 +15,11 @@ public partial class PromptLibraryView : UserControl
     private string? _pendingImageSourcePath;
     private bool _removeImage;
     private bool _loaded;
+    private bool _changingCategory;
+    private bool _saving;
+    private (string Title, string Positive, string Negative, string Tags, string Memo) _originalFields;
+    private (string, string, string, string, string) EditorFields =>
+        (TitleBox.Text, PositiveBox.Text, NegativeBox.Text, TagsBox.Text, MemoBox.Text);
     private bool _suppressSelection;
     private readonly DispatcherTimer _filterDebounceTimer = new()
     {
@@ -174,7 +179,7 @@ public partial class PromptLibraryView : UserControl
 
     private async void Category_Checked(object sender, RoutedEventArgs e)
     {
-        if (!_loaded || sender is not RadioButton button || button.Tag is not string tag) return;
+        if (!_loaded || _changingCategory || sender is not RadioButton button || button.Tag is not string tag) return;
 
         try
         {
@@ -185,10 +190,21 @@ public partial class PromptLibraryView : UserControl
                 _ => PromptCategory.Character
             };
 
+            if (!await ConfirmLeaveEditorAsync())
+            {
+                _changingCategory = true;
+                try
+                {
+                    var previous = CategoryPanel.Children.OfType<RadioButton>()
+                        .First(option => Equals(option.Tag, ViewModel.SelectedCategory.ToString()));
+                    previous.IsChecked = true;
+                }
+                finally { _changingCategory = false; }
+                return;
+            }
             HideEditor();
             await ViewModel.SetCategoryAsync(category);
-            UpdateEmptyState();
-            UpdatePagingControls();
+            UpdateListControls();
         }
         catch (Exception ex)
         {
@@ -217,18 +233,19 @@ public partial class PromptLibraryView : UserControl
         ListViewButton.FontWeight = gallery ? FontWeights.Normal : FontWeights.SemiBold;
     }
 
-    private void PromptList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void PromptList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSelection || sender is not ListBox list || list.SelectedItem is not PromptItem item) return;
-        OpenExisting(item);
-
         _suppressSelection = true;
         list.SelectedItem = null;
         _suppressSelection = false;
+        if (await ConfirmLeaveEditorAsync()) OpenExisting(item);
     }
 
     private async void DuplicateCheck_Click(object sender, RoutedEventArgs e)
     {
+        if (!await ConfirmLeaveEditorAsync()) return;
+        HideEditor();
         try
         {
             var dialog = new PromptDuplicateDialog(ViewModel.SelectedCategory)
@@ -253,6 +270,8 @@ public partial class PromptLibraryView : UserControl
 
     private async void ImportPrompts_Click(object sender, RoutedEventArgs e)
     {
+        if (!await ConfirmLeaveEditorAsync()) return;
+        HideEditor();
         try
         {
             var app = (App)Application.Current;
@@ -284,8 +303,9 @@ public partial class PromptLibraryView : UserControl
         }
     }
 
-    private void NewPrompt_Click(object sender, RoutedEventArgs e)
+    private async void NewPrompt_Click(object sender, RoutedEventArgs e)
     {
+        if (!await ConfirmLeaveEditorAsync()) return;
         _editingItem = null;
         _pendingImageSourcePath = null;
         _removeImage = false;
@@ -324,13 +344,37 @@ public partial class PromptLibraryView : UserControl
 
     private void OpenEditorAtTop()
     {
+        _originalFields = EditorFields;
         EditorColumn.Width = new GridLength(GetEditorWidth(ActualWidth));
         EditorPane.Visibility = Visibility.Visible;
         EditorScrollViewer.ScrollToTop();
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(EditorScrollViewer.ScrollToTop));
     }
 
-    private void CancelEdit_Click(object sender, RoutedEventArgs e) => HideEditor();
+    internal bool HasPendingEdits => EditorPane.Visibility == Visibility.Visible &&
+        (EditorFields != _originalFields || _pendingImageSourcePath is not null ||
+         (_removeImage && _editingItem?.ImagePath is not null));
+
+    internal async Task<bool> ConfirmLeaveEditorAsync()
+    {
+        if (_saving) return false;
+        if (!HasPendingEdits) return true;
+        var answer = MessageBox.Show(Window.GetWindow(this),
+            "변경한 내용을 저장할까요?\n예: 저장   아니요: 변경 버리기   취소: 계속 편집",
+            "프롬프트 편집", MessageBoxButton.YesNoCancel, MessageBoxImage.Question,
+            MessageBoxResult.Cancel);
+        return answer switch
+        {
+            MessageBoxResult.Yes => await SaveEditorAsync(),
+            MessageBoxResult.No => true,
+            _ => false
+        };
+    }
+
+    private async void CancelEdit_Click(object sender, RoutedEventArgs e)
+    {
+        if (await ConfirmLeaveEditorAsync()) HideEditor();
+    }
 
     private void HideEditor()
     {
@@ -372,15 +416,21 @@ public partial class PromptLibraryView : UserControl
         ClearImagePreview();
     }
 
-    private async void SavePrompt_Click(object sender, RoutedEventArgs e)
+    private async void SavePrompt_Click(object sender, RoutedEventArgs e) =>
+        await SaveEditorAsync();
+
+    private async Task<bool> SaveEditorAsync()
     {
+        if (_saving) return false;
         if (string.IsNullOrWhiteSpace(TitleBox.Text))
         {
             TitleValidationText.Visibility = Visibility.Visible;
             TitleBox.Focus();
-            return;
+            return false;
         }
 
+        _saving = true;
+        IsEnabled = false;
         try
         {
             var app = (App)Application.Current;
@@ -401,7 +451,7 @@ public partial class PromptLibraryView : UserControl
                         "완전 중복 프롬프트",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
-                    return;
+                    return false;
                 }
 
                 if (duplicateMatch is not null &&
@@ -411,7 +461,7 @@ public partial class PromptLibraryView : UserControl
                         MessageBoxButton.YesNo,
                         MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 {
-                    return;
+                    return false;
                 }
             }
 
@@ -462,11 +512,18 @@ public partial class PromptLibraryView : UserControl
 
             StatusText.Text = "프롬프트를 저장했습니다.";
             HideEditor();
-            UpdateEmptyState();
+            UpdateListControls();
+            return true;
         }
         catch (Exception ex)
         {
             ShowError("프롬프트 저장 실패", ex);
+            return false;
+        }
+        finally
+        {
+            IsEnabled = true;
+            _saving = false;
         }
     }
 
@@ -509,9 +566,11 @@ public partial class PromptLibraryView : UserControl
 
         try
         {
-            var copy = await ViewModel.DuplicateAsync(_editingItem);
+            var source = _editingItem;
+            if (!await ConfirmLeaveEditorAsync()) return;
+            var copy = await ViewModel.DuplicateAsync(source);
             ((App)Application.Current).MainWindowInstance?.NotifyPromptChanged(copy);
-            UpdateEmptyState();
+            UpdateListControls();
             StatusText.Text = "프롬프트를 복제했습니다.";
             OpenExisting(copy);
         }
@@ -543,7 +602,7 @@ public partial class PromptLibraryView : UserControl
             app.MainWindowInstance?.NotifyPromptDeleted(item);
             StatusText.Text = "프롬프트를 삭제했습니다.";
             HideEditor();
-            UpdateEmptyState();
+            UpdateListControls();
         }
         catch (Exception ex)
         {
@@ -556,8 +615,7 @@ public partial class PromptLibraryView : UserControl
         try
         {
             await ViewModel.RefreshAsync();
-            UpdateEmptyState();
-            UpdatePagingControls();
+            UpdateListControls();
         }
         catch (Exception ex)
         {
@@ -570,8 +628,7 @@ public partial class PromptLibraryView : UserControl
         try
         {
             await ViewModel.GoToPageAsync(pageIndex);
-            UpdateEmptyState();
-            UpdatePagingControls();
+            UpdateListControls();
         }
         catch (Exception ex)
         {
@@ -638,6 +695,12 @@ public partial class PromptLibraryView : UserControl
             button.Click += PageNumber_Click;
             PageNumberPanel.Children.Add(button);
         }
+    }
+
+    private void UpdateListControls()
+    {
+        UpdatePagingControls();
+        UpdateEmptyState();
     }
 
     private void UpdateEmptyState() =>
