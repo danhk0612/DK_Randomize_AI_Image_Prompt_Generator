@@ -281,23 +281,26 @@ public sealed class PromptRepository
         if (!string.IsNullOrWhiteSpace(searchText))
         {
             conditions.Add(
-                "(p.Title LIKE @search OR p.PositivePrompt LIKE @search OR p.NegativePrompt LIKE @search)");
+                "(p.Title LIKE @search ESCAPE '!' OR p.PositivePrompt LIKE @search ESCAPE '!' OR p.NegativePrompt LIKE @search ESCAPE '!')");
             command.Parameters.AddWithValue(
                 "@search",
-                $"%{searchText.Trim()}%");
+                LiteralSubstring(searchText.Trim()));
         }
 
         if (!string.IsNullOrWhiteSpace(tag))
         {
             conditions.Add(
-                "EXISTS (SELECT 1 FROM PromptTags pt JOIN Tags t ON t.Id = pt.TagId WHERE pt.PromptId = p.Id AND t.NormalizedName LIKE @tag)");
+                "EXISTS (SELECT 1 FROM PromptTags pt JOIN Tags t ON t.Id = pt.TagId WHERE pt.PromptId = p.Id AND t.NormalizedName LIKE @tag ESCAPE '!')");
             command.Parameters.AddWithValue(
                 "@tag",
-                $"%{NormalizeTag(tag)}%");
+                LiteralSubstring(NormalizeTag(tag)));
         }
 
         return conditions;
     }
+
+    private static string LiteralSubstring(string text) =>
+        "%" + text.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%";
 
     private static string GetOrderByClause(PromptLibrarySortOrder sortOrder) =>
         sortOrder switch

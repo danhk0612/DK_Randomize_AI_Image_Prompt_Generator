@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using DKRandomizeAIImagePromptGenerator.Models;
@@ -10,7 +9,7 @@ public partial class PromptDuplicateDialog : Window
 {
     private readonly PromptCategory _category;
     private readonly App _app;
-    private bool _refreshing;
+    private CancellationTokenSource? _scan;
 
     public PromptDuplicateDialog(PromptCategory category)
     {
@@ -21,9 +20,10 @@ public partial class PromptDuplicateDialog : Window
         DataContext = this;
         CategoryText.Text = $"대상 분류: {GetCategoryName(category)}";
         Loaded += PromptDuplicateDialog_Loaded;
+        Closed += (_, _) => _scan?.Cancel();
     }
 
-    public ObservableCollection<PromptDuplicatePairRow> Rows { get; } = [];
+    private void CancelScan_Click(object sender, RoutedEventArgs e) => _scan?.Cancel();
 
     public int DeletedCount { get; private set; }
 
@@ -37,32 +37,40 @@ public partial class PromptDuplicateDialog : Window
 
     private async Task RefreshAsync()
     {
-        if (_refreshing)
+        if (_scan is not null)
         {
             return;
         }
 
-        _refreshing = true;
+        using var scan = new CancellationTokenSource();
+        _scan = scan;
+        CancelScan.Visibility = Visibility.Visible;
+        RefreshButton.IsEnabled = false;
         StatusText.Text = "검사 중...";
 
         try
         {
-            var items = await _app.Prompts.SearchAsync(_category);
-            var pairs = _app.PromptDuplicates.FindPairs(items);
-
-            Rows.Clear();
-            foreach (var pair in pairs)
+            var pairs = await Task.Run(async () =>
             {
-                Rows.Add(new PromptDuplicatePairRow(pair));
-            }
+                var items = await _app.Prompts.SearchAsync(_category, cancellationToken: scan.Token);
+                return _app.PromptDuplicates.FindPairs(items, scan.Token)
+                    .Select(pair => new PromptDuplicatePairRow(pair)).ToArray();
+            }, scan.Token);
+            scan.Token.ThrowIfCancellationRequested();
+
+            DuplicateGrid.ItemsSource = pairs;
 
             var exactCount = pairs.Count(pair => pair.IsExact);
-            var similarCount = pairs.Count - exactCount;
+            var similarCount = pairs.Length - exactCount;
             SummaryText.Text =
-                $"완전 중복 {exactCount}쌍 · 매우 유사 {similarCount}쌍 · 전체 {pairs.Count}쌍";
-            StatusText.Text = pairs.Count == 0
+                $"완전 중복 {exactCount}쌍 · 매우 유사 {similarCount}쌍 · 전체 {pairs.Length}쌍";
+            StatusText.Text = pairs.Length == 0
                 ? "중복 또는 매우 유사한 프롬프트가 없습니다."
                 : "삭제할 항목이 있다면 A 삭제 또는 B 삭제를 선택하세요.";
+        }
+        catch (OperationCanceledException) when (scan.IsCancellationRequested)
+        {
+            StatusText.Text = "검사를 취소했습니다.";
         }
         catch (Exception ex)
         {
@@ -75,13 +83,15 @@ public partial class PromptDuplicateDialog : Window
         }
         finally
         {
-            _refreshing = false;
+            _scan = null;
+            RefreshButton.IsEnabled = true;
+            CancelScan.Visibility = Visibility.Collapsed;
         }
     }
 
     private async void DeletePrompt_Click(object sender, RoutedEventArgs e)
     {
-        if (_refreshing ||
+        if (_scan is not null ||
             sender is not Button button ||
             button.Tag is not PromptItem item)
         {
@@ -103,6 +113,8 @@ public partial class PromptDuplicateDialog : Window
             await _app.Images.DeleteIfUnreferencedAsync(item.ImagePath);
             _app.MainWindowInstance?.NotifyPromptDeleted(item);
             DeletedCount++;
+            DuplicateGrid.ItemsSource = null;
+            SummaryText.Text = string.Empty;
             await RefreshAsync();
         }
         catch (Exception ex)

@@ -352,21 +352,27 @@ public partial class SettingsView : UserControl
                 return;
             }
 
-            var app = (App)Application.Current;
-            await app.Backup.RestoreAsync(dialog.FileName);
-            await app.Database.InitializeAsync();
-            await app.Settings.LoadAsync();
-            app.ApplyTheme(app.Settings.Current.Theme);
-
-            _syncingTheme = true;
-            ThemeComboBox.SelectedIndex = (int)app.Settings.Current.Theme;
-            _syncingTheme = false;
-            StatusText.Text = "백업 데이터를 복원했습니다. 다른 화면으로 이동하면 복원된 데이터가 표시됩니다.";
+            await RestoreBackupAsync(dialog.FileName);
         }
         catch (Exception ex)
         {
             ShowError("복원 실패", ex);
         }
+    }
+
+    internal async Task RestoreBackupAsync(string path)
+    {
+        var app = (App)Application.Current;
+        await app.Backup.RestoreAsync(path);
+        app.MainWindowInstance?.ResetMixerAfterRestore();
+        await app.Database.InitializeAsync();
+        await app.Settings.LoadAsync();
+        app.ApplyTheme(app.Settings.Current.Theme);
+
+        _syncingTheme = true;
+        ThemeComboBox.SelectedIndex = (int)app.Settings.Current.Theme;
+        _syncingTheme = false;
+        StatusText.Text = "백업 데이터를 복원했습니다. 다른 화면으로 이동하면 복원된 데이터가 표시됩니다.";
     }
 
     private void ShowError(string title, Exception ex)

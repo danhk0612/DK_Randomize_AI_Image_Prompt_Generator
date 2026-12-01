@@ -41,10 +41,22 @@ public sealed class ImageStorageService
             return;
         }
 
+        // Only files created directly inside the managed images folder are eligible.
+        var name = Path.GetFileName(relativePath);
+        if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            name.EndsWith('.') || name.EndsWith(' ') ||
+            !string.Equals(relativePath.Replace('/', Path.DirectorySeparatorChar),
+                Path.Combine("images", name), StringComparison.OrdinalIgnoreCase) ||
+            !Directory.Exists(_paths.ImagesDirectory) ||
+            File.GetAttributes(_paths.ImagesDirectory).HasFlag(FileAttributes.ReparsePoint))
+        {
+            return;
+        }
+
         await using var connection = await _database.OpenConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT COUNT(*) FROM PromptItems WHERE ImagePath = @imagePath;";
-        command.Parameters.AddWithValue("@imagePath", relativePath);
+        command.CommandText = "SELECT COUNT(*) FROM PromptItems WHERE replace(ImagePath, '/', '\') = @imagePath COLLATE NOCASE;";
+        command.Parameters.AddWithValue("@imagePath", Path.Combine("images", name));
         var referenceCount = Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken));
 
         if (referenceCount != 0)

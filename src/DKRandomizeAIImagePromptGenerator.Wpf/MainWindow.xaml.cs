@@ -8,7 +8,10 @@ namespace DKRandomizeAIImagePromptGenerator.Wpf;
 
 public partial class MainWindow : Window
 {
-    private readonly MixerView _mixerView;
+    private MixerView _mixerView;
+
+    private bool _closeApproved;
+    private bool _closePending;
 
     public MainWindow()
     {
@@ -23,7 +26,26 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        SaveWindowPlacement();
+        if (!_closeApproved && PageHost.Content is PromptLibraryView editor &&
+            (editor.HasPendingEdits || _closePending))
+        {
+            e.Cancel = true;
+            if (!_closePending)
+            {
+                _closePending = true;
+                Dispatcher.InvokeAsync(async () =>
+                {
+                    try
+                    {
+                        if (!await editor.ConfirmLeaveEditorAsync()) return;
+                        _closeApproved = true;
+                        Close();
+                    }
+                    finally { _closePending = false; }
+                });
+            }
+        }
+        else SaveWindowPlacement();
         base.OnClosing(e);
     }
 
@@ -142,8 +164,20 @@ public partial class MainWindow : Window
         button.Padding = compact ? new Thickness(8, 10, 8, 10) : new Thickness(14, 10, 14, 10);
     }
 
-    public void NavigateToMixer()
+    public void ResetMixerAfterRestore()
     {
+        var wasVisible = ReferenceEquals(PageHost.Content, _mixerView);
+        ((App)Application.Current).PendingHistoryRestore = null;
+        _mixerView = new MixerView();
+        if (wasVisible) NavigateToMixer();
+    }
+
+    private Task<bool> CanNavigateAsync() => PageHost.Content is PromptLibraryView editor
+        ? editor.ConfirmLeaveEditorAsync() : Task.FromResult(true);
+
+    public async void NavigateToMixer()
+    {
+        if (!await CanNavigateAsync()) return;
         PageHost.Content = _mixerView;
         SelectNav(MixerNavButton);
     }
@@ -159,20 +193,23 @@ public partial class MainWindow : Window
 
     private void MixerNavButton_Click(object sender, RoutedEventArgs e) => NavigateToMixer();
 
-    private void LibraryNavButton_Click(object sender, RoutedEventArgs e)
+    private async void LibraryNavButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!await CanNavigateAsync()) return;
         PageHost.Content = new PromptLibraryView();
         SelectNav(LibraryNavButton);
     }
 
-    private void HistoryNavButton_Click(object sender, RoutedEventArgs e)
+    private async void HistoryNavButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!await CanNavigateAsync()) return;
         PageHost.Content = new HistoryView();
         SelectNav(HistoryNavButton);
     }
 
-    private void SettingsNavButton_Click(object sender, RoutedEventArgs e)
+    private async void SettingsNavButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!await CanNavigateAsync()) return;
         PageHost.Content = new SettingsView();
         SelectNav(SettingsNavButton);
     }

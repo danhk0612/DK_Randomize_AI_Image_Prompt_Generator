@@ -29,7 +29,7 @@
                            Foreground="{DynamicResource TextSecondaryBrush}"
                            Text="제목은 비교에서 제외합니다. Positive / Negative 프롬프트가 같으면 완전 중복, 내용 조각 기준 유사도가 95% 이상이면 매우 유사로 표시합니다." />
             </StackPanel>
-            <Button Content="다시 검사"
+            <Button x:Name="RefreshButton" Content="다시 검사"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Top"
                     Click="Refresh_Click" />
@@ -44,7 +44,6 @@
                 Style="{StaticResource CardStyle}"
                 Padding="0">
             <DataGrid x:Name="DuplicateGrid"
-                      ItemsSource="{Binding Rows}"
                       AutoGenerateColumns="False"
                       CanUserAddRows="False"
                       CanUserDeleteRows="False"
@@ -114,6 +113,8 @@
             <TextBlock x:Name="StatusText"
                        VerticalAlignment="Center"
                        Foreground="{DynamicResource TextSecondaryBrush}" />
+            <Button x:Name="CancelScan" Content="검사 취소" HorizontalAlignment="Right" Margin="0,0,72,0"
+                    Visibility="Collapsed" Click="CancelScan_Click" />
             <Button Content="닫기"
                     HorizontalAlignment="Right"
                     Click="Close_Click" />

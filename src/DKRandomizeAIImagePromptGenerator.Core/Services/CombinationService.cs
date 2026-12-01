@@ -94,7 +94,7 @@ public sealed class CombinationService
         return pool.Take(count).ToArray();
     }
 
-    private static string Compose(
+    internal static string Compose(
         IEnumerable<PromptItem> items,
         Func<PromptItem, string> selector)
     {

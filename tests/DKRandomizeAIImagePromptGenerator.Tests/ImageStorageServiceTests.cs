@@ -29,6 +29,8 @@ public sealed class ImageStorageServiceTests
             var images = new ImageStorageService(paths, database);
 
             var relativePath = await images.ImportAsync(sourcePath);
+            await images.DeleteIfUnreferencedAsync(sourcePath);
+            Assert.True(File.Exists(sourcePath));
             var storedPath = images.ResolvePath(relativePath);
             Assert.True(File.Exists(storedPath));
 

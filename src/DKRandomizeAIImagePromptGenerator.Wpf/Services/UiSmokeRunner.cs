@@ -88,6 +88,29 @@ public static class UiSmokeRunner
                 return false;
             }
 
+            var registered = mixer.ViewModel.SelectedCharacters.Select(item => item.Id).ToArray();
+            mixer.CharacterDirectCount.SelectedItem = 1;
+            mixer.CharacterDirectDraw.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var active = mixer.ViewModel.SelectedCharacters.Where(item => item.IsMixerEnabled).ToArray();
+            if (active.Length != 1 ||
+                !registered.SequenceEqual(mixer.ViewModel.SelectedCharacters.Select(item => item.Id)) ||
+                mixer.CopySections.Items.Count != 2)
+            {
+                return false;
+            }
+            var update = (await app.Prompts.SearchAsync(PromptCategory.Character))
+                .Single(item => item.Id == active[0].Id);
+            update.PositivePrompt = "changed selection";
+            window.NotifyPromptChanged(update);
+            if (!mixer.PositiveOutput.Text.Contains(update.PositivePrompt)) return false;
+            mixer.PositiveOutput.Text = "user edit";
+            update.PositivePrompt = "next revision";
+            window.NotifyPromptChanged(update);
+            if (mixer.PositiveOutput.Text != "user edit" ||
+                mixer.RecomposeButton.Visibility != Visibility.Visible) return false;
+            mixer.RecomposeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!mixer.PositiveOutput.Text.Contains(update.PositivePrompt)) return false;
+
             var pickerSmoke = new PromptPickerDialog(
                 PromptCategory.Character,
                 mixer.ViewModel.GetAvailableItems(PromptCategory.Character),
@@ -172,6 +195,10 @@ public static class UiSmokeRunner
                 return false;
             }
 
+            library.MemoBox.Text += " edit";
+            if (!library.HasPendingEdits) return false;
+            library.MemoBox.Text = libraryItem.Memo;
+            if (library.HasPendingEdits) return false;
             library.AddToMixerButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await DrainUiAsync(window.Dispatcher);
             if (mixer.ViewModel.CharacterMode != PromptSelectionMode.Fixed ||
@@ -236,8 +263,40 @@ public static class UiSmokeRunner
 
             window.MixerNavButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await DrainUiAsync(window.Dispatcher);
-            return ReferenceEquals(window.PageHost.Content, mixer) &&
-                   mixer.ViewModel.SelectedCharacters.Count == 3;
+            if (!ReferenceEquals(window.PageHost.Content, mixer) ||
+                mixer.ViewModel.SelectedCharacters.Count != 3) return false;
+
+            window.SettingsNavButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await DrainUiAsync(window.Dispatcher);
+            var backupPath = Path.Combine(root, "smoke-backup.zip");
+            await app.Backup.CreateAsync(backupPath);
+            var outsideBackup = new PromptItem { Category = PromptCategory.Character,
+                Title = "After backup", PositivePrompt = "temporary" };
+            await app.Prompts.CreateAsync(outsideBackup);
+            mixer.AddPromptFromLibrary(outsideBackup);
+            await ((SettingsView)window.PageHost.Content).RestoreBackupAsync(backupPath);
+            window.NavigateToMixer();
+            await DrainUiAsync(window.Dispatcher);
+            var restored = (MixerView)window.PageHost.Content;
+            if (ReferenceEquals(restored, mixer) || restored.ViewModel.CharacterItems.Count != 3 ||
+                restored.ViewModel.CharacterItems.Any(item => item.Id == outsideBackup.Id)) return false;
+            await restored.ViewModel.SaveHistoryAsync(restored.PositiveOutput.Text, restored.NegativeOutput.Text);
+
+            for (int i = 3; i < 60; i++)
+            {
+                await app.Prompts.CreateAsync(new PromptItem {
+                    Category = PromptCategory.Character, Title = $"Page {i}", PositivePrompt = $"p{i}" });
+            }
+            window.LibraryNavButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await DrainUiAsync(window.Dispatcher);
+            var pagedLibrary = (PromptLibraryView)window.PageHost.Content;
+            if (pagedLibrary.NextPageButton.IsEnabled) return false;
+            pagedLibrary.GalleryListBox.SelectedIndex = 0;
+            pagedLibrary.DuplicateButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await DrainUiAsync(window.Dispatcher);
+            return pagedLibrary.NextPageButton.IsEnabled &&
+                   pagedLibrary.PageRangeText.Text.Contains("61") &&
+                   pagedLibrary.PageNumberPanel.Children.Count == 2;
         }
         catch
         {
