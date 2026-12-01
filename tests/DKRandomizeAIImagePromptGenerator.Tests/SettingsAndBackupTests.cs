@@ -278,6 +278,86 @@ public sealed class SettingsAndBackupTests
         }
     }
 
+    [Theory]
+    [InlineData("database")]
+    [InlineData("image")]
+    [InlineData("checksum")]
+    [InlineData("locked-settings")]
+    public async Task RestoreFailurePreservesAllExistingFiles(string failure)
+    {
+        var root = CreateTemporaryRoot();
+        try
+        {
+            var paths = AppDataPaths.Create(root);
+            var database = new DatabaseService(paths);
+            await database.InitializeAsync();
+            await File.WriteAllTextAsync(paths.SettingsPath, "{}");
+            var backup = new BackupService(paths);
+            var zip = Path.Combine(root, "restore.zip");
+            await backup.CreateAsync(zip);
+
+            await new PromptRepository(database).CreateAsync(new PromptItem { Category = PromptCategory.Character, Title = "Keep me" });
+            SqliteConnection.ClearAllPools();
+            var originalDb = await File.ReadAllBytesAsync(paths.DatabasePath);
+            const string originalSettings = "{ \"WindowWidth\": 1200 }";
+            await File.WriteAllTextAsync(paths.SettingsPath, originalSettings);
+            var image = Path.Combine(paths.ImagesDirectory, "keep.png");
+            await File.WriteAllBytesAsync(image, [9, 8, 7]);
+
+            using (var archive = ZipFile.Open(zip, ZipArchiveMode.Update))
+            {
+                if (failure == "database")
+                {
+                    archive.GetEntry("data/prompts.db")!.Delete();
+                    using var writer = new StreamWriter(archive.CreateEntry("data/prompts.db").Open());
+                    writer.Write("not a SQLite database");
+                }
+                else if (failure == "image")
+                {
+                    archive.CreateEntry("images/invalid:name.png");
+                }
+                else if (failure == "checksum")
+                {
+                    using var entry = archive.CreateEntry("images/photo.png", CompressionLevel.NoCompression).Open();
+                    entry.Write("sample-image-checksum"u8);
+                }
+            }
+            if (failure == "checksum")
+            {
+                var bytes = await File.ReadAllBytesAsync(zip);
+                var offset = bytes.AsSpan().IndexOf("sample-image-checksum"u8);
+                Assert.True(offset >= 0);
+                bytes[offset] ^= 1;
+                await File.WriteAllBytesAsync(zip, bytes);
+            }
+
+            using (var held = failure == "locked-settings" ? File.OpenRead(paths.SettingsPath) : null)
+            {
+                var error = await Record.ExceptionAsync(() => backup.RestoreAsync(zip));
+                Assert.NotNull(error);
+                if (failure == "database") Assert.IsType<SqliteException>(error);
+                else if (failure is "image" or "checksum") Assert.IsType<InvalidDataException>(error);
+                else Assert.True(error is IOException or UnauthorizedAccessException);
+            }
+            Assert.Equal(originalDb, await File.ReadAllBytesAsync(paths.DatabasePath));
+            Assert.Equal(originalSettings, await File.ReadAllTextAsync(paths.SettingsPath));
+            Assert.Equal(new byte[] { 9, 8, 7 }, await File.ReadAllBytesAsync(image));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(root, ".restore*"));
+            if (failure == "locked-settings")
+            {
+                using (var archive = ZipFile.Open(zip, ZipArchiveMode.Update))
+                    archive.GetEntry("settings.json")!.Delete();
+                await backup.RestoreAsync(zip);
+                Assert.Equal(originalSettings, await File.ReadAllTextAsync(paths.SettingsPath));
+                Assert.False(File.Exists(image));
+            }
+        }
+        finally
+        {
+            DeleteTemporaryRoot(root);
+        }
+    }
+
     private static string CreateTemporaryRoot() =>
         Path.Combine(Path.GetTempPath(), $"dk-prompt-tests-{Guid.NewGuid():N}");
 

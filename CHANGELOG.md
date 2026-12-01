@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.1 — 2026-12-01
+
+- Validate and stage backup contents before restoring, and roll back file replacements if the restore fails.
+
 ## v1.3.0 — 2026-10-01
 
 ### Added
