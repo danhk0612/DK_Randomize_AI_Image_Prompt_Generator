@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.0 — 2026-12-01
+
+- Draw a random active subset from each Direct selection without losing its order or history state.
+- Copy common and individual character Positive/Negative prompts from the Mixer.
+- Refresh Mixer data after backup restore and update selected prompt text while preserving manually edited output.
+- Confirm unsaved library edits, refresh pagination after changes, and search for literal underscores and percent signs.
+- Run cancellable duplicate scans in the background and restrict image cleanup to managed files.
+
 ## v1.3.1 — 2026-12-01
 
 - Validate and stage backup contents before restoring, and roll back file replacements if the restore fails.
