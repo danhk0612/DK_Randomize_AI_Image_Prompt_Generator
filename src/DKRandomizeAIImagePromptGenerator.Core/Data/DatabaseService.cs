@@ -4,7 +4,7 @@ namespace DKRandomizeAIImagePromptGenerator.Data;
 
 public sealed class DatabaseService
 {
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = 5;
 
     private readonly AppDataPaths _paths;
     private readonly string _connectionString;
@@ -59,6 +59,19 @@ public sealed class DatabaseService
                 ALTER TABLE PromptItems ADD COLUMN ForgeRegionsJson TEXT NULL;
                 ALTER TABLE CombinationHistory ADD COLUMN ForgeSnapshotJson TEXT NULL;
                 PRAGMA user_version = 4;
+                """;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+            transaction.Commit();
+        }
+
+        if (version < 5)
+        {
+            using var transaction = connection.BeginTransaction();
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                ALTER TABLE PromptItems ADD COLUMN SourceProject TEXT NULL;
+                PRAGMA user_version = 5;
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken);
             transaction.Commit();

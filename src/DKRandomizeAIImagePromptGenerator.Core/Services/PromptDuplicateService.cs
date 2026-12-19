@@ -25,7 +25,7 @@ public sealed class PromptDuplicateService
         Guid? excludeId = null,
         ForgeRegion[]? regions = null)
     {
-        var target = CreateSignature(positivePrompt, negativePrompt);
+        var target = CreateSignature(positivePrompt, negativePrompt, regions is { Length: > 0 });
         if (target.IsEmpty)
         {
             return null;
@@ -43,7 +43,7 @@ public sealed class PromptDuplicateService
 
             var signature = CreateSignature(
                 candidate.PositivePrompt,
-                candidate.NegativePrompt);
+                candidate.NegativePrompt, candidate.ForgeRegions.Length > 0);
 
             if (signature.IsEmpty)
             {
@@ -77,7 +77,7 @@ public sealed class PromptDuplicateService
         var entries = items
             .Select(item => (Item: item, Signature: CreateSignature(
                 item.PositivePrompt,
-                item.NegativePrompt)))
+                item.NegativePrompt, item.ForgeRegions.Length > 0)))
             .Where(entry => !entry.Signature.IsEmpty)
             .ToArray();
 
@@ -150,7 +150,8 @@ public sealed class PromptDuplicateService
 
     private static PromptSignature CreateSignature(
         string positivePrompt,
-        string negativePrompt)
+        string negativePrompt,
+        bool preserveRows)
     {
         var positive = SplitFragments(positivePrompt);
         var negative = SplitFragments(negativePrompt);
@@ -167,7 +168,10 @@ public sealed class PromptDuplicateService
         }
 
         return new PromptSignature(
-            string.Join("\n", positive),
+            preserveRows
+                ? string.Join("\n", positivePrompt.ReplaceLineEndings("\n").Split('\n')
+                    .Select(line => string.Join(",", SplitFragments(line))))
+                : string.Join("\n", positive),
             string.Join("\n", negative),
             fragments);
     }
@@ -189,8 +193,6 @@ public sealed class PromptDuplicateService
         string NegativeCanonical,
         HashSet<string> Fragments)
     {
-        public bool IsEmpty =>
-            PositiveCanonical.Length == 0 &&
-            NegativeCanonical.Length == 0;
+        public bool IsEmpty => Fragments.Count == 0;
     }
 }

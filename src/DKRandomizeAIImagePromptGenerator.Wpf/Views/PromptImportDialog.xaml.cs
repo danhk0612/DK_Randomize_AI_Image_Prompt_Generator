@@ -50,16 +50,7 @@ public partial class PromptImportDialog : Window
             return;
         }
 
-        var files = Directory
-            .EnumerateFiles(dialog.FolderName, "*", SearchOption.TopDirectoryOnly)
-            .Where(path => string.Equals(
-                Path.GetExtension(path),
-                ".txt",
-                StringComparison.OrdinalIgnoreCase))
-            .OrderBy(path => Path.GetFileName(path), StringComparer.CurrentCultureIgnoreCase)
-            .ToArray();
-
-        await LoadFilesAsync(files);
+        await LoadFilesAsync([], dialog.FolderName, IncludeSubfolders.IsChecked == true);
     }
 
     private async void ChooseFiles_Click(object sender, RoutedEventArgs e)
@@ -84,7 +75,7 @@ public partial class PromptImportDialog : Window
         await LoadFilesAsync(dialog.FileNames);
     }
 
-    private async Task LoadFilesAsync(IEnumerable<string> files)
+    internal async Task LoadFilesAsync(IEnumerable<string> files, string? root = null, bool recursive = false)
     {
         _running = true;
         SetSelectionButtonsEnabled(false);
@@ -96,70 +87,21 @@ public partial class PromptImportDialog : Window
 
         try
         {
-            var app = (App)Application.Current;
-            var comparisonPool = (await app.Prompts.SearchAsync(_category)).ToList();
-
-            foreach (var path in files
-                         .Distinct(StringComparer.OrdinalIgnoreCase)
-                         .OrderBy(path => Path.GetFileName(path), StringComparer.CurrentCultureIgnoreCase))
+            ConflictModePanel.Visibility = recursive ? Visibility.Collapsed : Visibility.Visible;
+            ProjectModeText.Visibility = recursive ? Visibility.Visible : Visibility.Collapsed;
+            var plans = root is null
+                ? await _importService.PreviewAsync(files, _category)
+                : await _importService.PreviewFolderAsync(root, recursive, _category);
+            foreach (var plan in plans)
             {
-                try
-                {
-                    var preview = await _importService.InspectContentAsync(path);
-                    var candidate = new PromptItem
-                    {
-                        Category = _category,
-                        Title = preview.Title,
-                        PositivePrompt = preview.PositivePrompt,
-                        ForgeRegions = _category == PromptCategory.Additional ? preview.ForgeRegions : [],
-                        NegativePrompt = preview.NegativePrompt
-                    };
-
-                    var match = app.PromptDuplicates.FindBestMatch(
-                        candidate.PositivePrompt,
-                        candidate.NegativePrompt,
-                        comparisonPool, regions: candidate.ForgeRegions);
-
-                    var row = new PromptImportRow(
-                        preview.SourcePath,
-                        preview.Title,
-                        Path.GetFileName(preview.SourcePath),
-                        preview.ImageSourcePath is null
-                            ? "없음"
-                            : Path.GetFileName(preview.ImageSourcePath));
-
-                    if (match is { IsExact: true })
-                    {
-                        row.Status = $"제외 - 완전 중복: {match.Item.Title}";
-                        row.CanImport = false;
-                        row.IsExactDuplicate = true;
-                    }
-                    else if (match is not null)
-                    {
-                        row.Status =
-                            $"주의 - {match.Similarity:P0} 유사: {match.Item.Title}";
-                        row.IsSimilarMatch = true;
-                    }
-
-                    Rows.Add(row);
-
-                    if (!row.IsExactDuplicate)
-                    {
-                        comparisonPool.Add(candidate);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Rows.Add(new PromptImportRow(
-                        path,
-                        Path.GetFileNameWithoutExtension(path),
-                        Path.GetFileName(path),
-                        "없음")
-                    {
-                        Status = $"실패 - {ToShortMessage(ex)}",
-                        CanImport = false
-                    });
-                }
+                var row = new PromptImportRow(plan);
+                if (plan.Error is not null)
+                    row.Status = $"실패 - {ToShortMessage(plan.Error)}";
+                else if (plan.Match is { IsExact: true } exact)
+                    row.Status = $"제외 - 완전 중복: {exact.Item.Title}";
+                else if (plan.Match is { } similar)
+                    row.Status = $"주의 - {similar.Similarity:P0} 유사: {similar.Item.Title}";
+                Rows.Add(row);
             }
 
             var exactCount = Rows.Count(row => row.IsExactDuplicate);
@@ -167,6 +109,10 @@ public partial class PromptImportDialog : Window
             SelectionSummaryText.Text =
                 $"선택된 파일 {Rows.Count}개 · 완전 중복 {exactCount}개 제외 · 매우 유사 {similarCount}개";
             StartImportButton.IsEnabled = Rows.Any(row => row.CanImport);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SelectionSummaryText.Text = $"폴더 읽기 실패 - {ToShortMessage(ex.Message)}";
         }
         finally
         {
@@ -199,7 +145,7 @@ public partial class PromptImportDialog : Window
             try
             {
                 var item = await _importService.ImportAsync(
-                    row.SourcePath,
+                    row.Plan,
                     _category,
                     conflictMode);
                 _importedItems.Add(item);
@@ -213,7 +159,7 @@ public partial class PromptImportDialog : Window
             }
             catch (Exception ex)
             {
-                row.Status = $"실패 - {ToShortMessage(ex)}";
+                row.Status = $"실패 - {ToShortMessage(ex.Message)}";
                 failureCount++;
             }
         }
@@ -227,6 +173,7 @@ public partial class PromptImportDialog : Window
 
     private void SetSelectionButtonsEnabled(bool enabled)
     {
+        IncludeSubfolders.IsEnabled = enabled;
         ChooseFolderButton.IsEnabled = enabled;
         ChooseFilesButton.IsEnabled = enabled;
         ConflictModePanel.IsEnabled = enabled;
@@ -262,9 +209,9 @@ public partial class PromptImportDialog : Window
         _ => "캐릭터"
     };
 
-    private static string ToShortMessage(Exception exception)
+    private static string ToShortMessage(string error)
     {
-        var message = exception.Message
+        var message = error
             .Replace(Environment.NewLine, " ")
             .Trim();
 
@@ -278,31 +225,16 @@ public sealed class PromptImportRow : INotifyPropertyChanged
 {
     private string _status = "대기";
 
-    public PromptImportRow(
-        string sourcePath,
-        string title,
-        string fileName,
-        string imageName)
-    {
-        SourcePath = sourcePath;
-        Title = title;
-        FileName = fileName;
-        ImageName = imageName;
-    }
+    public PromptImportRow(PromptImportPlan plan) => Plan = plan;
 
-    public string SourcePath { get; }
-
-    public string Title { get; }
-
-    public string FileName { get; }
-
-    public string ImageName { get; }
-
-    public bool CanImport { get; set; } = true;
-
-    public bool IsExactDuplicate { get; set; }
-
-    public bool IsSimilarMatch { get; set; }
+    public PromptImportPlan Plan { get; }
+    public string Title => Plan.Title;
+    public string FileName => Plan.RelativePath;
+    public string? Project => Plan.Project;
+    public string ImageName => Path.GetFileName(Plan.ImagePath) ?? "없음";
+    public bool CanImport => Plan.CanImport;
+    public bool IsExactDuplicate => Plan.Match is { IsExact: true };
+    public bool IsSimilarMatch => Plan.Match is { IsExact: false };
 
     public string Status
     {

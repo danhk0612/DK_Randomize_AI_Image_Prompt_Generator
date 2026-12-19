@@ -64,6 +64,8 @@ public static class UiSmokeRunner
                 return false;
             }
 
+            if (!await VerifyImportPreviewAsync(app, root)) return false;
+
             if (mixer.ForgePanel.Visibility != Visibility.Visible || mixer.ForgeTable.Items.Count != 1 ||
                 !mixer.ForgeOutput.Text.Contains("additional positive")) return false;
             var forge = new ForgeDialog(mixer.ViewModel.SelectedAdditionals.Single().ForgeRegions, "scene");
@@ -334,6 +336,38 @@ public static class UiSmokeRunner
             {
                 // The smoke result should reflect UI behavior, not best-effort temp cleanup.
             }
+        }
+    }
+
+    private static async Task<bool> VerifyImportPreviewAsync(App app, string root)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(root, "preview")).FullName;
+        var dialog = new PromptImportDialog(PromptCategory.Additional, app.PromptImport);
+        try
+        {
+            const string suffix = "\n[Negative]\nblur\n[Forge Couple Advanced]\n" +
+                "공통|0|1|0|1|0.8\nA|0|0.55|0|1|1\nB|0.45|1|0|1|1";
+            var one = "[Positive]\nscene\nred, hat\ncoat" + suffix;
+            File.WriteAllText(Path.Combine(folder, "one.txt"), one);
+            File.WriteAllText(Path.Combine(folder, "two.txt"), "[Positive]\nscene\nred\nhat, coat" + suffix);
+            await dialog.LoadFilesAsync([], folder);
+            if (dialog.ImportGrid.Items.Count != 2 || !dialog.StartImportButton.IsEnabled ||
+                !dialog.Rows.All(row => row.CanImport) || !dialog.Rows[1].IsSimilarMatch) return false;
+
+            foreach (var project in new[] { "A", "B" })
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(folder, project));
+                File.WriteAllText(Path.Combine(dir.FullName, "scene.txt"), one);
+            }
+            await dialog.LoadFilesAsync([], folder, recursive: true);
+            return dialog.Rows[0].CanImport && dialog.Rows[1].CanImport &&
+                dialog.Rows[0].Project == "A" && dialog.Rows[1].Project == "B" &&
+                dialog.Rows[0].Title == "scene" && dialog.Rows[1].Title == "scene (2)" &&
+                dialog.ConflictModePanel.Visibility == Visibility.Collapsed;
+        }
+        finally
+        {
+            dialog.Close();
         }
     }
 

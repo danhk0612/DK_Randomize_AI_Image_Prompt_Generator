@@ -18,6 +18,8 @@ public sealed class PromptItem
 
     public string Memo { get; set; } = string.Empty;
 
+    public string? SourceProject { get; set; }
+
     public string? ImagePath { get; set; }
 
     public List<string> Tags { get; init; } = [];

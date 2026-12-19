@@ -24,6 +24,19 @@ public sealed record PromptImportContentPreview(
     string NegativePrompt,
     ForgeRegion[] ForgeRegions);
 
+public sealed record PromptImportPlan(
+    string SourcePath,
+    string RelativePath,
+    string? Project,
+    string Title,
+    string? ImagePath,
+    bool AutoNumber,
+    PromptDuplicateMatch? Match = null,
+    string? Error = null)
+{
+    public bool CanImport => Error is null && Match is not { IsExact: true };
+}
+
 public sealed class PromptImportService
 {
     private static readonly string[] SupportedImageExtensions =
@@ -47,6 +60,78 @@ public sealed class PromptImportService
     {
         _prompts = prompts;
         _images = images;
+    }
+
+    public Task<IReadOnlyList<PromptImportPlan>> PreviewFolderAsync(
+        string root, bool recursive, PromptCategory category)
+    {
+        var files = Directory.EnumerateFiles(root, "*", new EnumerationOptions
+        {
+            RecurseSubdirectories = recursive,
+            AttributesToSkip = recursive ? FileAttributes.ReparsePoint : 0,
+            IgnoreInaccessible = false
+        }).Where(path => Path.GetExtension(path).Equals(".txt", StringComparison.OrdinalIgnoreCase));
+        return PreviewAsync(files, category, root, recursive);
+    }
+
+    public async Task<IReadOnlyList<PromptImportPlan>> PreviewAsync(
+        IEnumerable<string> files, PromptCategory category, string? root = null, bool recursive = false)
+    {
+        var pool = (await _prompts.SearchAsync(category)).ToList();
+        var duplicates = new PromptDuplicateService();
+        var result = new List<PromptImportPlan>();
+        var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var paths = files.Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(path => (Path: path, Relative: root is null ? Path.GetFileName(path) : Path.GetRelativePath(root, path)))
+            .OrderBy(file => file.Relative, recursive ? StringComparer.OrdinalIgnoreCase : StringComparer.CurrentCultureIgnoreCase);
+        foreach (var (path, relative) in paths)
+        {
+            var separator = relative.IndexOf(Path.DirectorySeparatorChar);
+            var project = recursive && separator > 0 ? relative[..separator].Trim() : null;
+            try
+            {
+                if (Path.GetFileName(path).Equals("review.txt", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var reader = File.OpenText(path);
+                    var first = await reader.ReadLineAsync();
+                    if (first is not null && (first.StartsWith("# 검토 목록 (선택 해제 항목 포함)", StringComparison.Ordinal)
+                        || first.StartsWith("# 검토 필요 목록 (", StringComparison.Ordinal))) continue;
+                }
+
+                var preview = await InspectContentAsync(path);
+                var candidate = new PromptItem
+                {
+                    Title = preview.Title,
+                    Category = category,
+                    SourceProject = project,
+                    PositivePrompt = preview.PositivePrompt,
+                    NegativePrompt = preview.NegativePrompt,
+                    ForgeRegions = category == PromptCategory.Additional ? preview.ForgeRegions : []
+                };
+
+                // Exclusion is scoped to the source project, never to an editable tag.
+                var scope = project is null ? pool.AsEnumerable() : pool.Where(item =>
+                    string.Equals(item.SourceProject, project, StringComparison.OrdinalIgnoreCase));
+                var match = duplicates.FindBestMatch(candidate.PositivePrompt, candidate.NegativePrompt,
+                    scope, regions: candidate.ForgeRegions);
+                if (match is not { IsExact: true })
+                {
+                    if (recursive)
+                    {
+                        candidate.Title = await FindAvailableTitleAsync(category, preview.Title, default, reserved);
+                        reserved.Add(candidate.Title);
+                    }
+                    pool.Add(candidate);
+                }
+                result.Add(new(path, relative, project, candidate.Title, preview.ImageSourcePath, recursive, match));
+            }
+            catch (Exception ex)
+            {
+                result.Add(new(path, relative, project, Path.GetFileNameWithoutExtension(path), null,
+                    recursive, Error: ex.Message));
+            }
+        }
+        return result;
     }
 
     public PromptImportPreview Inspect(string sourcePath)
@@ -103,15 +188,30 @@ public sealed class PromptImportService
                 : PromptImportConflictMode.Fail,
             cancellationToken);
 
-    public async Task<PromptItem> ImportAsync(
+    public Task<PromptItem> ImportAsync(
         string sourcePath,
         PromptCategory category,
         PromptImportConflictMode conflictMode,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ImportCoreAsync(sourcePath, category, conflictMode, null, null, cancellationToken);
+
+    public Task<PromptItem> ImportAsync(PromptImportPlan plan, PromptCategory category,
+        PromptImportConflictMode conflictMode, CancellationToken cancellationToken = default)
+    {
+        if (!plan.CanImport) throw new InvalidOperationException("제외된 항목은 가져올 수 없습니다.");
+        // Never overwrite a title claimed after the recursive preview.
+        return ImportCoreAsync(plan.SourcePath, category,
+            plan.AutoNumber ? PromptImportConflictMode.Fail : conflictMode,
+            plan.AutoNumber ? plan.Title : null, plan.Project, cancellationToken);
+    }
+
+    private async Task<PromptItem> ImportCoreAsync(string sourcePath, PromptCategory category,
+        PromptImportConflictMode conflictMode, string? plannedTitle, string? project,
+        CancellationToken cancellationToken)
     {
         var preview = Inspect(sourcePath);
         var parsed = await ParseAsync(sourcePath, cancellationToken);
-        var targetTitle = preview.Title;
+        var targetTitle = plannedTitle ?? preview.Title;
         var existing = await _prompts.GetByTitleAsync(
             category,
             targetTitle,
@@ -169,7 +269,10 @@ public sealed class PromptImportService
             item.Memo = parsed.Memo;
             item.ImagePath = storedImagePath;
             item.Tags.Clear();
+            item.SourceProject = project;
             item.Tags.AddRange(parsed.Tags);
+            if (project is not null && !item.Tags.Contains(project, StringComparer.OrdinalIgnoreCase))
+                item.Tags.Add(project);
 
             if (existing is null)
             {
@@ -224,12 +327,14 @@ public sealed class PromptImportService
     private async Task<string> FindAvailableTitleAsync(
         PromptCategory category,
         string baseTitle,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        HashSet<string>? reserved = null)
     {
-        for (var suffix = 2; ; suffix++)
+        for (var suffix = reserved is null ? 2 : 1; ; suffix++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var candidate = $"{baseTitle} ({suffix})";
+            var candidate = suffix == 1 ? baseTitle : $"{baseTitle} ({suffix})";
+            if (reserved?.Contains(candidate) == true) continue;
 
             if (!await _prompts.ExistsByTitleAsync(
                     category,
