@@ -41,6 +41,7 @@ DKRandomizeAIImagePromptGenerator.App.exe   ← 실제 프로그램
 - **프롬프트 라이브러리**
   - Character / Artist · Style / Additional 분류
   - Positive / Negative 프롬프트 분리 저장
+  - Additional에 [Forge Couple Advanced 영역 표](#forge-couple-advanced)를 선택적으로 저장하고 배치 미리보기
   - 제목, 태그, 메모, 대표 이미지 저장
   - 검색, 부분 태그 필터, 태그 클릭 필터
   - 갤러리 / 목록 보기
@@ -81,6 +82,38 @@ DKRandomizeAIImagePromptGenerator.App.exe   ← 실제 프로그램
   - ZIP 백업 / 복원
   - GitHub Releases 기반 업데이트 확인 및 설치
 
+## Forge Couple Advanced
+
+**Additional**에서 장면별로 영역 좌표와 가중치를 저장할 수 있습니다. 설정을 생략하면 기존과 동일하게 사용합니다. 목록에서 `[FC · 3]`은 영역이 3개인 항목을 뜻합니다.
+
+1. **Prompt Library → Additional**에서 새 항목을 만들고 제목을 입력합니다. 아래 예시 전체를 복사한 다음 **클립보드에서 전체 불러오기**를 누릅니다. 적용하면 기존 Positive, Negative, 영역 표가 교체됩니다.
+2. **Forge Couple Advanced**를 열어 영역별로 대응하는 Positive 줄과 미리보기를 확인하고 저장합니다. 표만 바꾸려면 **표 붙여넣기**를 사용합니다. 좌표는 0~1, 가중치 `w`는 0~5 범위이며 영역이 겹쳐도 됩니다.
+3. **Mixer**에서 해당 항목을 활성화합니다. 영역 표가 여러 개라면 사용할 표 하나를 고릅니다. 기본 연결은 첫 행이 공통, 이후 행이 활성 캐릭터 순서입니다. **Positive 연결**에서 행별로 변경할 수 있습니다.
+4. **Forge용 Positive 복사**로 복사한 내용을 Forge에 붙여 넣고, Forge의 Advanced 표에 각 행의 **x1 → x2 → y1 → y2 → w** 숫자를 직접 입력합니다. Mixer에서 입력 중인 행을 클릭하면 강조됩니다.
+
+Forge용 Positive는 선택한 원본에서 만듭니다. 일반 Positive 결과란에서 직접 수정한 내용은 반영되지 않습니다. 복사 버튼이 비활성화되면 원본 Additional의 Positive 줄 수와 표의 행 수가 같은지, 빈 줄이 있는지 확인하세요.
+
+아래 예시는 전체 화면에 공통 장면을 적용하고, 두 캐릭터의 영역을 중앙에서 10% 겹치게 설정합니다. 그대로 UTF-8 TXT 파일로 저장해 Additional로 가져올 수도 있습니다.
+
+~~~text
+[Positive]
+two travelers, forest path, morning light
+red scarf, looking right
+blue hat, looking left
+
+[Negative]
+blurry, low quality
+
+[Forge Couple Advanced]
+| 영역 | x1 | x2 | y1 | y2 | w |
+|---|---|---|---|---|---|
+| 공통 | 0.00 | 1.00 | 0.00 | 1.00 | 0.80 |
+| 캐릭터 A | 0.00 | 0.55 | 0.00 | 1.00 | 1.00 |
+| 캐릭터 B | 0.45 | 1.00 | 0.00 | 1.00 | 1.00 |
+~~~
+
+> **업데이트 전 백업 권장** — v1.5.0을 처음 실행하면 기존 데이터베이스가 스키마 v4로 자동 변환됩니다. 이전 버전으로 돌아가려면 업데이트 전에 만든 백업이 필요합니다.
+
 ## TXT 프롬프트 일괄 가져오기
 
 Prompt Library의 **가져오기** 버튼에서 폴더 하나 또는 여러 TXT 파일을 선택할 수 있습니다. 현재 선택한 Character / Artist · Style / Additional 분류로 등록됩니다.
@@ -105,6 +138,7 @@ character, sample
 
 - 제목은 TXT 파일명에서 자동 지정됩니다.
 - `[Positive]` 또는 `[Negative]` 중 하나에는 반드시 내용이 있어야 합니다.
+- Additional에서는 선택 항목인 `[Forge Couple Advanced]`에 위 예시처럼 영역 표를 넣을 수 있습니다.
 - `[Tags]`와 `[Memo]`는 없어도 됩니다.
 - 같은 분류에 같은 제목이 이미 있을 때 처리 방식을 선택할 수 있습니다.
   - **기본**: 해당 파일을 실패 처리하고 기존 데이터는 변경하지 않습니다.

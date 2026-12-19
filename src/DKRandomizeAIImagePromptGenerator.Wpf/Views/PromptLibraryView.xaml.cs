@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
@@ -17,9 +18,9 @@ public partial class PromptLibraryView : UserControl
     private bool _loaded;
     private bool _changingCategory;
     private bool _saving;
-    private (string Title, string Positive, string Negative, string Tags, string Memo) _originalFields;
-    private (string, string, string, string, string) EditorFields =>
-        (TitleBox.Text, PositiveBox.Text, NegativeBox.Text, TagsBox.Text, MemoBox.Text);
+    private (string Title, string Positive, string Negative, string Tags, string Memo, ForgeRegion[] Regions) _originalFields;
+    private (string, string, string, string, string, ForgeRegion[]) EditorFields =>
+        (TitleBox.Text, PositiveBox.Text, NegativeBox.Text, TagsBox.Text, MemoBox.Text, _regions);
     private bool _suppressSelection;
     private readonly DispatcherTimer _filterDebounceTimer = new()
     {
@@ -313,6 +314,7 @@ public partial class PromptLibraryView : UserControl
         TitleBox.Text = string.Empty;
         PositiveBox.Text = string.Empty;
         NegativeBox.Text = string.Empty;
+        SetRegions([]);
         TagsBox.Text = string.Empty;
         MemoBox.Text = string.Empty;
         TitleValidationText.Visibility = Visibility.Collapsed;
@@ -332,6 +334,7 @@ public partial class PromptLibraryView : UserControl
         TitleBox.Text = item.Title;
         PositiveBox.Text = item.PositivePrompt;
         NegativeBox.Text = item.NegativePrompt;
+        SetRegions(item.ForgeRegions);
         TagsBox.Text = string.Join(", ", item.Tags);
         MemoBox.Text = item.Memo;
         TitleValidationText.Visibility = Visibility.Collapsed;
@@ -340,6 +343,39 @@ public partial class PromptLibraryView : UserControl
         AddToMixerButton.Visibility = Visibility.Visible;
         ShowStoredImage(item.ImagePath);
         OpenEditorAtTop();
+    }
+
+    private ForgeRegion[] _regions = [];
+
+    private void SetRegions(ForgeRegion[] regions)
+    {
+        _regions = regions;
+        ForgeTools.Visibility = ViewModel.SelectedCategory == PromptCategory.Additional
+            ? Visibility.Visible : Visibility.Collapsed;
+        ForgeEdit.Content = regions.Length == 0 ? "＋ Forge Couple Advanced" : $"Forge Couple Advanced · {regions.Length}개 영역 편집";
+    }
+
+    private void EditForge_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ForgeDialog(_regions, PositiveBox.Text) { Owner = Window.GetWindow(this) };
+        if (dialog.ShowDialog() == true && !_regions.SequenceEqual(dialog.Regions)) SetRegions(dialog.Regions);
+    }
+
+    private void PasteAll_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var data = ForgeRegion.ParseClipboard(Clipboard.GetText());
+            if (MessageBox.Show($"Positive {data.Positive.Split('\n').Length}줄 · Negative {data.Negative.Split('\n').Length}줄 · 영역 {data.Regions.Length}개\n기존 프롬프트와 영역 설정을 모두 교체할까요?",
+                    "전체 불러오기", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+            PositiveBox.Text = data.Positive;
+            NegativeBox.Text = data.Negative;
+            SetRegions(data.Regions);
+        }
+        catch (InvalidDataException ex)
+        {
+            MessageBox.Show(ex.Message, "전체 불러오기");
+        }
     }
 
     private void OpenEditorAtTop()
@@ -442,7 +478,7 @@ public partial class PromptLibraryView : UserControl
                 var duplicateMatch = app.PromptDuplicates.FindBestMatch(
                     PositiveBox.Text,
                     NegativeBox.Text,
-                    existingItems);
+                    existingItems, regions: _regions);
 
                 if (duplicateMatch is { IsExact: true })
                 {
@@ -488,7 +524,7 @@ public partial class PromptLibraryView : UserControl
                     NegativeBox.Text,
                     MemoBox.Text,
                     imagePath,
-                    tags);
+                    tags, _regions);
             }
             else
             {
@@ -499,7 +535,7 @@ public partial class PromptLibraryView : UserControl
                     NegativeBox.Text,
                     MemoBox.Text,
                     imagePath,
-                    tags);
+                    tags, _regions);
                 savedItem = _editingItem;
             }
 

@@ -111,13 +111,14 @@ public partial class PromptImportDialog : Window
                         Category = _category,
                         Title = preview.Title,
                         PositivePrompt = preview.PositivePrompt,
+                        ForgeRegions = _category == PromptCategory.Additional ? preview.ForgeRegions : [],
                         NegativePrompt = preview.NegativePrompt
                     };
 
                     var match = app.PromptDuplicates.FindBestMatch(
                         candidate.PositivePrompt,
                         candidate.NegativePrompt,
-                        comparisonPool);
+                        comparisonPool, regions: candidate.ForgeRegions);
 
                     var row = new PromptImportRow(
                         preview.SourcePath,

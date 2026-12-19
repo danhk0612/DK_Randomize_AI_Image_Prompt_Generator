@@ -36,7 +36,7 @@
                     <Border CornerRadius="7" Background="{DynamicResource SurfaceSecondaryBrush}">
                         <Image Source="{Binding ImagePath, Converter={StaticResource ImagePathConverter}}" Stretch="Uniform" />
                     </Border>
-                    <TextBlock Grid.Row="1" Text="{Binding Title}" Margin="0,10,0,0" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Row="1" Text="{Binding LibraryTitle}" Margin="0,10,0,0" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
                     <TextBlock Grid.Row="2" Text="{Binding PositivePrompt}" Margin="0,5,0,0" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="48" />
                     <ItemsControl Grid.Row="3"
                                   ItemsSource="{Binding Tags}"
@@ -75,7 +75,7 @@
                     <Image Source="{Binding ImagePath, Converter={StaticResource ImagePathConverter}}" Stretch="Uniform" />
                 </Border>
                 <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding LibraryTitle}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding PositivePrompt}" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
                     <TextBlock Text="{Binding NegativePrompt}" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                 </StackPanel>
@@ -231,6 +231,12 @@
 
                         <TextBlock Text="Negative Prompt" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,12,0,4" />
                         <TextBox x:Name="NegativeBox" Height="110" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Negative Prompt" />
+
+                        <StackPanel x:Name="ForgeTools" Margin="0,12,0,0" Visibility="Collapsed">
+                            <Button x:Name="ForgeEdit" Click="EditForge_Click" />
+                            <Button Content="클립보드에서 전체 불러오기" Margin="0,6,0,0" Click="PasteAll_Click"
+                                    ToolTip="Positive, Negative, 선택적인 Forge Couple Advanced 표를 함께 불러옵니다." />
+                        </StackPanel>
 
                         <TextBlock Text="태그" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,12,0,4" />
                         <TextBox x:Name="TagsBox" AutomationProperties.Name="태그" />

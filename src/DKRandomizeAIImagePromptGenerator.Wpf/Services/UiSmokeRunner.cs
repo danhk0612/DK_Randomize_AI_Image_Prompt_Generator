@@ -64,6 +64,19 @@ public static class UiSmokeRunner
                 return false;
             }
 
+            if (mixer.ForgePanel.Visibility != Visibility.Visible || mixer.ForgeTable.Items.Count != 1 ||
+                !mixer.ForgeOutput.Text.Contains("additional positive")) return false;
+            var forge = new ForgeDialog(mixer.ViewModel.SelectedAdditionals.Single().ForgeRegions, "scene");
+            if (forge.Regions.Length != 1 || forge.Preview.Children.Count != 1 || !forge.ApplyButton.IsEnabled)
+                return false;
+            forge.Close();
+            mixer.AdditionalDisabledRadio.IsChecked = true;
+            await DrainUiAsync(window.Dispatcher);
+            if (mixer.ForgePanel.Visibility != Visibility.Collapsed) return false;
+            mixer.AdditionalRandomRadio.IsChecked = true;
+            await DrainUiAsync(window.Dispatcher);
+            if (mixer.ForgePanel.Visibility != Visibility.Visible) return false;
+
             if (mixer.CharacterRandomRadio.IsChecked != true ||
                 mixer.CharacterDirectControls.IsEnabled ||
                 !mixer.CharacterRandomControls.IsEnabled)
@@ -372,6 +385,7 @@ public static class UiSmokeRunner
             Title = "UI Smoke Additional",
             PositivePrompt = "additional positive",
             NegativePrompt = "additional negative",
+            ForgeRegions = [new ForgeRegion("공통", 0, 1, 0, 1, 0.8m)],
             Memo = "additional memo"
         };
         additional.Tags.Add("extra");

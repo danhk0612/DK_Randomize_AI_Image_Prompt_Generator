@@ -374,11 +374,44 @@ public sealed class MixerViewModel
         RecomposeCurrent();
     }
 
+    private IEnumerable<PromptItem> Active(PromptCategory category) =>
+        GetSelectedCollection(category).Where(item =>
+            GetMode(category) != PromptSelectionMode.Disabled && item.IsMixerEnabled);
+
+    public ForgeSource[] GetForgeSources() => Active(PromptCategory.Additional)
+        .Where(item => item.ForgeRegions.Length > 0)
+        .Select(item => new ForgeSource(item.Id, item.Title, item.PositivePrompt, item.ForgeRegions))
+        .ToArray();
+
+    public PromptItem[] ForgeCharacters => Active(PromptCategory.Character).ToArray();
+
+    // -1 leaves a line unchanged, 0 adds common prompts, 1..N refer to active characters.
+    public string? ComposeForge(ForgeSource source, int[] links)
+    {
+        var lines = source.Positive.Trim().ReplaceLineEndings("\n").Split('\n');
+        if (lines.Length != source.Regions.Length || links.Length != lines.Length) return null;
+        var characters = ForgeCharacters;
+        var common = Active(PromptCategory.Artist).Concat(Active(PromptCategory.Additional)
+            .Where(item => item.Id != source.Id && item.ForgeRegions.Length == 0));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (links[i] > characters.Length) return null;
+            IEnumerable<PromptItem> prefix = links[i] switch
+            {
+                0 => common,
+                > 0 => [characters[links[i] - 1]],
+                _ => []
+            };
+            lines[i] = string.Join(", ", prefix.Select(item => item.PositivePrompt).Append(lines[i])
+                .SelectMany(text => text.ReplaceLineEndings("\n").Split('\n'))
+                .Select(text => text.Trim().TrimEnd(',')).Where(text => text.Length > 0));
+            if (lines[i].Length == 0) return null;
+        }
+        return string.Join(Environment.NewLine, lines);
+    }
+
     public IReadOnlyList<MixerCopySection> GetCopySections()
     {
-        IEnumerable<PromptItem> Active(PromptCategory category) =>
-            GetSelectedCollection(category).Where(item =>
-                GetMode(category) != PromptSelectionMode.Disabled && item.IsMixerEnabled);
 
         var common = Active(PromptCategory.Artist).Concat(Active(PromptCategory.Additional)).ToArray();
         var sections = new List<MixerCopySection>();
@@ -413,7 +446,7 @@ public sealed class MixerViewModel
         Apply(result);
     }
 
-    public async Task SaveHistoryAsync(string positiveText, string negativeText)
+    public async Task SaveHistoryAsync(string positiveText, string negativeText, ForgeSource? forge = null)
     {
         var record = new CombinationHistory
         {
@@ -427,6 +460,7 @@ public sealed class MixerViewModel
             CharacterRandomCount = CharacterRandomCount,
             ArtistRandomCount = ArtistRandomCount,
             AdditionalRandomCount = AdditionalRandomCount,
+            ForgeSnapshot = forge ?? GetForgeSources().FirstOrDefault(),
             PositiveText = positiveText,
             NegativeText = negativeText
         };

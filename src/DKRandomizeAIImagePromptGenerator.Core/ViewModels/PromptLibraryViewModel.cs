@@ -98,7 +98,8 @@ public sealed class PromptLibraryViewModel
         string negativePrompt,
         string memo,
         string? imagePath,
-        IEnumerable<string> tags)
+        IEnumerable<string> tags,
+        ForgeRegion[]? regions = null)
     {
         var item = new PromptItem
         {
@@ -106,6 +107,7 @@ public sealed class PromptLibraryViewModel
             Title = title.Trim(),
             PositivePrompt = positivePrompt,
             NegativePrompt = negativePrompt,
+            ForgeRegions = regions ?? [],
             Memo = memo,
             ImagePath = imagePath
         };
@@ -123,8 +125,10 @@ public sealed class PromptLibraryViewModel
         string negativePrompt,
         string memo,
         string? imagePath,
-        IEnumerable<string> tags)
+        IEnumerable<string> tags,
+        ForgeRegion[]? regions = null)
     {
+        item.ForgeRegions = regions ?? item.ForgeRegions;
         item.Title = title.Trim();
         item.PositivePrompt = positivePrompt;
         item.NegativePrompt = negativePrompt;
@@ -145,6 +149,7 @@ public sealed class PromptLibraryViewModel
             Title = $"{source.Title} 복사본",
             PositivePrompt = source.PositivePrompt,
             NegativePrompt = source.NegativePrompt,
+            ForgeRegions = [.. source.ForgeRegions],
             Memo = source.Memo,
             ImagePath = source.ImagePath
         };

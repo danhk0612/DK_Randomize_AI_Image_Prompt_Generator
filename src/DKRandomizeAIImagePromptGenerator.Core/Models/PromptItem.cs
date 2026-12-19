@@ -12,6 +12,10 @@ public sealed class PromptItem
 
     public string NegativePrompt { get; set; } = string.Empty;
 
+    public ForgeRegion[] ForgeRegions { get; set; } = [];
+
+    public string LibraryTitle => ForgeRegions.Length == 0 ? Title : $"[FC · {ForgeRegions.Length}] {Title}";
+
     public string Memo { get; set; } = string.Empty;
 
     public string? ImagePath { get; set; }

@@ -2,6 +2,8 @@ namespace DKRandomizeAIImagePromptGenerator.Models;
 
 public sealed class CombinationHistory
 {
+    public ForgeSource? ForgeSnapshot { get; set; }
+
     public Guid Id { get; init; } = Guid.NewGuid();
 
     // Legacy V1 compatibility fields. V2 persistence uses Items as the source of truth.

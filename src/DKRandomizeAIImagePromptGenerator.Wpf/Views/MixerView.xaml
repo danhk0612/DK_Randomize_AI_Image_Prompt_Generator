@@ -413,6 +413,42 @@
                          AutomationProperties.Name="Negative 결과" />
             </Grid>
 
+            <Expander x:Name="ForgePanel" Header="Forge Couple Advanced" Margin="0,16,0,0"
+                      Visibility="Collapsed" IsExpanded="True">
+                <StackPanel Margin="8">
+                    <DockPanel>
+                        <TextBlock Text="영역 설정" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                        <ComboBox x:Name="ForgePicker" DisplayMemberPath="Title" SelectionChanged="ForgeSourceChanged"/>
+                    </DockPanel>
+                    <TextBlock x:Name="ForgeHint" Margin="0,8" TextWrapping="Wrap"/>
+                    <DataGrid x:Name="ForgeTable" AutoGenerateColumns="False" IsReadOnly="True" RowHeight="40"
+                              CanUserSortColumns="False" CanUserReorderColumns="False" HeadersVisibility="Column"
+                              SelectionMode="Single" FontSize="16" MaxHeight="320" AlternatingRowBackground="#EFF4FC">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="영역" Binding="{Binding Region.Name}" Width="*" MinWidth="110"/>
+                            <DataGridTextColumn Header="x1" Binding="{Binding Region.X1, StringFormat=0.00##########################, ConverterCulture=en-US}" Width="SizeToCells" MinWidth="60"/>
+                            <DataGridTextColumn Header="x2" Binding="{Binding Region.X2, StringFormat=0.00##########################, ConverterCulture=en-US}" Width="SizeToCells" MinWidth="60"/>
+                            <DataGridTextColumn Header="y1" Binding="{Binding Region.Y1, StringFormat=0.00##########################, ConverterCulture=en-US}" Width="SizeToCells" MinWidth="60"/>
+                            <DataGridTextColumn Header="y2" Binding="{Binding Region.Y2, StringFormat=0.00##########################, ConverterCulture=en-US}" Width="SizeToCells" MinWidth="60"/>
+                            <DataGridTextColumn Header="w" Binding="{Binding Region.W, StringFormat=0.00##########################, ConverterCulture=en-US}" Width="SizeToCells" MinWidth="60"/>
+                            <DataGridTemplateColumn Header="Positive 연결" Width="*" MinWidth="130">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox ItemsSource="{Binding Choices}" SelectedIndex="{Binding Choice, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  FontSize="13"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock Text="Forge용 Positive · 선택한 원본을 사용합니다. 위 결과의 직접 편집은 반영되지 않습니다."
+                               Margin="0,10,0,4" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <TextBox x:Name="ForgeOutput" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="130" VerticalScrollBarVisibility="Auto"/>
+                    <Button x:Name="ForgeCopy" Content="Forge용 Positive 복사" Click="CopySection_Click"
+                            HorizontalAlignment="Right" Margin="0,6,0,0"/>
+                </StackPanel>
+            </Expander>
+
             <Expander Header="공통 · 캐릭터별 복사" Margin="0,16,0,0">
                 <StackPanel Margin="8">
                     <TextBlock Text="현재 활성화된 원본 프롬프트를 선택 순서대로 복사합니다."

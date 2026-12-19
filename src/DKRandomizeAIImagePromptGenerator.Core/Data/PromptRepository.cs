@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using DKRandomizeAIImagePromptGenerator.Models;
 using Microsoft.Data.Sqlite;
 
@@ -88,7 +89,7 @@ public sealed class PromptRepository
             checked((long)pageIndex * pageSize));
         command.CommandText = $"""
             SELECT p.Id, p.Category, p.Title, p.PositivePrompt, p.NegativePrompt,
-                   p.Memo, p.ImagePath, p.CreatedAtUtc, p.UpdatedAtUtc
+                   p.Memo, p.ImagePath, p.CreatedAtUtc, p.UpdatedAtUtc, p.ForgeRegionsJson
             FROM PromptItems p
             {(conditions.Count == 0 ? string.Empty : "WHERE " + string.Join(" AND ", conditions))}
             ORDER BY {GetOrderByClause(sortOrder)}
@@ -118,7 +119,7 @@ public sealed class PromptRepository
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, Category, Title, PositivePrompt, NegativePrompt,
-                   Memo, ImagePath, CreatedAtUtc, UpdatedAtUtc
+                   Memo, ImagePath, CreatedAtUtc, UpdatedAtUtc, ForgeRegionsJson
             FROM PromptItems
             WHERE Category = @category
               AND Title = @title COLLATE NOCASE
@@ -169,7 +170,7 @@ public sealed class PromptRepository
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, Category, Title, PositivePrompt, NegativePrompt,
-                   Memo, ImagePath, CreatedAtUtc, UpdatedAtUtc
+                   Memo, ImagePath, CreatedAtUtc, UpdatedAtUtc, ForgeRegionsJson
             FROM PromptItems
             WHERE Id = @id;
             """;
@@ -200,10 +201,10 @@ public sealed class PromptRepository
             command.CommandText = """
                 INSERT INTO PromptItems (
                     Id, Category, Title, PositivePrompt, NegativePrompt,
-                    Memo, ImagePath, CreatedAtUtc, UpdatedAtUtc)
+                    Memo, ImagePath, CreatedAtUtc, UpdatedAtUtc, ForgeRegionsJson)
                 VALUES (
                     @id, @category, @title, @positive, @negative,
-                    @memo, @imagePath, @createdAt, @updatedAt);
+                    @memo, @imagePath, @createdAt, @updatedAt, @forge);
                 """;
             AddPromptParameters(command, item);
             await command.ExecuteNonQueryAsync(cancellationToken);
@@ -233,6 +234,7 @@ public sealed class PromptRepository
                     NegativePrompt = @negative,
                     Memo = @memo,
                     ImagePath = @imagePath,
+                    ForgeRegionsJson = @forge,
                     UpdatedAtUtc = @updatedAt
                 WHERE Id = @id;
                 """;
@@ -370,6 +372,7 @@ public sealed class PromptRepository
             Category = (PromptCategory)reader.GetInt32(1),
             Title = reader.GetString(2),
             PositivePrompt = reader.IsDBNull(3) ? string.Empty : reader.GetString(3),
+            ForgeRegions = reader.IsDBNull(9) ? [] : JsonSerializer.Deserialize<ForgeRegion[]>(reader.GetString(9))!,
             NegativePrompt = reader.IsDBNull(4) ? string.Empty : reader.GetString(4),
             Memo = reader.IsDBNull(5) ? string.Empty : reader.GetString(5),
             ImagePath = reader.IsDBNull(6) ? null : reader.GetString(6),
@@ -384,6 +387,8 @@ public sealed class PromptRepository
         command.Parameters.AddWithValue("@category", (int)item.Category);
         command.Parameters.AddWithValue("@title", item.Title);
         command.Parameters.AddWithValue("@positive", DbValue(item.PositivePrompt));
+        command.Parameters.AddWithValue("@forge", item.Category == PromptCategory.Additional && item.ForgeRegions.Length > 0
+            ? JsonSerializer.Serialize(item.ForgeRegions) : DBNull.Value);
         command.Parameters.AddWithValue("@negative", DbValue(item.NegativePrompt));
         command.Parameters.AddWithValue("@memo", DbValue(item.Memo));
         command.Parameters.AddWithValue("@imagePath", DbValue(item.ImagePath));

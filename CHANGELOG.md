@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.5.0 — 2026-12-19
+
+- Save optional Forge Couple Advanced regions with Additional prompts and preview overlapping areas.
+- Import tables from the clipboard or TXT files and distinguish prompts with different region layouts.
+- Read coordinates and weights in Forge input order, link rows to characters, and copy a separate Forge Positive prompt.
+- Save the selected region table with Mixer history. Back up before upgrading to database schema v4.
+
 ## v1.4.0 — 2026-12-01
 
 - Draw a random active subset from each Direct selection without losing its order or history state.

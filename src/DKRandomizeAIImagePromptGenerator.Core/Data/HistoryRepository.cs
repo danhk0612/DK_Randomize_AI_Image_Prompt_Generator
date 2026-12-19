@@ -37,7 +37,7 @@ public sealed class HistoryRepository
                     ArtistTitleSnapshot,
                     PositiveText,
                     NegativeText,
-                    CreatedAtUtc)
+                    CreatedAtUtc, ForgeSnapshotJson)
                 VALUES (
                     @id,
                     @characterPromptId,
@@ -46,13 +46,15 @@ public sealed class HistoryRepository
                     @artistTitle,
                     @positive,
                     @negative,
-                    @createdAt);
+                    @createdAt, @forge);
                 """;
             command.Parameters.AddWithValue("@id", history.Id.ToString("D"));
             command.Parameters.AddWithValue("@characterPromptId", DbGuid(character?.PromptId));
             command.Parameters.AddWithValue("@characterTitle", DbValue(character?.TitleSnapshot));
             command.Parameters.AddWithValue("@artistPromptId", DbGuid(artist?.PromptId));
             command.Parameters.AddWithValue("@artistTitle", DbValue(artist?.TitleSnapshot));
+            command.Parameters.AddWithValue("@forge", history.ForgeSnapshot is null
+                ? DBNull.Value : JsonSerializer.Serialize(history.ForgeSnapshot));
             command.Parameters.AddWithValue("@positive", history.PositiveText);
             command.Parameters.AddWithValue("@negative", history.NegativeText);
             command.Parameters.AddWithValue(
@@ -196,7 +198,7 @@ public sealed class HistoryRepository
                    ArtistTitleSnapshot,
                    PositiveText,
                    NegativeText,
-                   CreatedAtUtc
+                   CreatedAtUtc, ForgeSnapshotJson
             FROM CombinationHistory
             ORDER BY CreatedAtUtc DESC
             LIMIT @limit OFFSET @offset;
@@ -255,7 +257,7 @@ public sealed class HistoryRepository
                    ArtistTitleSnapshot,
                    PositiveText,
                    NegativeText,
-                   CreatedAtUtc
+                   CreatedAtUtc, ForgeSnapshotJson
             FROM CombinationHistory
             WHERE Id = @id;
             """;
@@ -279,6 +281,7 @@ public sealed class HistoryRepository
             CharacterTitleSnapshot = reader.IsDBNull(2) ? null : reader.GetString(2),
             ArtistPromptId = ReadNullableGuid(reader, 3),
             ArtistTitleSnapshot = reader.IsDBNull(4) ? null : reader.GetString(4),
+            ForgeSnapshot = reader.IsDBNull(8) ? null : JsonSerializer.Deserialize<ForgeSource>(reader.GetString(8)),
             PositiveText = reader.GetString(5),
             NegativeText = reader.GetString(6),
             CreatedAt = DateTimeOffset.Parse(

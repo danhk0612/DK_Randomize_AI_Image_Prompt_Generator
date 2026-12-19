@@ -480,7 +480,7 @@ public sealed class PersistenceTests
             {
                 await using var versionCommand = connection.CreateCommand();
                 versionCommand.CommandText = "PRAGMA user_version;";
-                Assert.Equal(3L, (long)(await versionCommand.ExecuteScalarAsync() ?? 0L));
+                Assert.Equal((long)DatabaseService.CurrentSchemaVersion, (long)(await versionCommand.ExecuteScalarAsync() ?? 0L));
             }
 
             var historyRepository = new HistoryRepository(database);

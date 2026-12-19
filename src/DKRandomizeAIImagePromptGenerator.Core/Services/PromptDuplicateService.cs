@@ -22,7 +22,8 @@ public sealed class PromptDuplicateService
         string positivePrompt,
         string negativePrompt,
         IEnumerable<PromptItem> candidates,
-        Guid? excludeId = null)
+        Guid? excludeId = null,
+        ForgeRegion[]? regions = null)
     {
         var target = CreateSignature(positivePrompt, negativePrompt);
         if (target.IsEmpty)
@@ -34,6 +35,7 @@ public sealed class PromptDuplicateService
 
         foreach (var candidate in candidates)
         {
+            if (!candidate.ForgeRegions.SequenceEqual(regions ?? [])) continue;
             if (excludeId is not null && candidate.Id == excludeId.Value)
             {
                 continue;
@@ -91,6 +93,7 @@ public sealed class PromptDuplicateService
                 if ((secondIndex & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
                 var first = entries[firstIndex];
                 var second = entries[secondIndex];
+                if (!first.Item.ForgeRegions.SequenceEqual(second.Item.ForgeRegions)) continue;
                 var exact = IsExact(first.Signature, second.Signature);
                 var similarity = exact
                     ? 1.0

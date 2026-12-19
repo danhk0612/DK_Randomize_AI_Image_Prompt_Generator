@@ -21,7 +21,8 @@ public sealed record PromptImportContentPreview(
     string Title,
     string? ImageSourcePath,
     string PositivePrompt,
-    string NegativePrompt);
+    string NegativePrompt,
+    ForgeRegion[] ForgeRegions);
 
 public sealed class PromptImportService
 {
@@ -76,7 +77,7 @@ public sealed class PromptImportService
             preview.Title,
             preview.ImageSourcePath,
             parsed.PositivePrompt,
-            parsed.NegativePrompt);
+            parsed.NegativePrompt, parsed.ForgeRegions);
     }
 
     public Task<PromptItem> ImportAsync(
@@ -164,6 +165,7 @@ public sealed class PromptImportService
             item.Title = targetTitle;
             item.PositivePrompt = parsed.PositivePrompt;
             item.NegativePrompt = parsed.NegativePrompt;
+            item.ForgeRegions = category == PromptCategory.Additional ? parsed.ForgeRegions : [];
             item.Memo = parsed.Memo;
             item.ImagePath = storedImagePath;
             item.Tags.Clear();
@@ -264,6 +266,7 @@ public sealed class PromptImportService
         {
             ["Positive"] = [],
             ["Negative"] = [],
+            ["Forge Couple Advanced"] = [],
             ["Tags"] = [],
             ["Memo"] = []
         };
@@ -296,7 +299,7 @@ public sealed class PromptImportService
                 }
 
                 throw new InvalidDataException(
-                    "내용은 [Positive], [Negative], [Tags], [Memo] 섹션 안에 있어야 합니다.");
+                    "내용은 [Positive], [Negative], [Forge Couple Advanced], [Tags], [Memo] 섹션 안에 있어야 합니다.");
             }
 
             sections[currentSection].Add(line);
@@ -323,6 +326,7 @@ public sealed class PromptImportService
         return new ParsedPromptFile(
             positive,
             negative,
+            ForgeRegion.Parse(JoinBlock(sections["Forge Couple Advanced"])),
             JoinBlock(sections["Memo"]),
             tags);
     }
@@ -381,6 +385,7 @@ public sealed class PromptImportService
     private sealed record ParsedPromptFile(
         string PositivePrompt,
         string NegativePrompt,
+        ForgeRegion[] ForgeRegions,
         string Memo,
         IReadOnlyList<string> Tags);
 }

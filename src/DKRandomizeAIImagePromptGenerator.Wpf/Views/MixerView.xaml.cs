@@ -55,6 +55,7 @@ public partial class MixerView : UserControl
             ViewModel.RestoreFromHistory(history);
             app.PendingHistoryRestore = null;
             SyncControls();
+            if (history.ForgeSnapshot is { } snapshot) SyncForge(snapshot);
             // Keep the editable history snapshot; later library edits compare against the source composition.
             ViewModel.RecomposeCurrent();
             return;
@@ -500,7 +501,7 @@ public partial class MixerView : UserControl
         {
             await ViewModel.SaveHistoryAsync(
                 PositiveOutput.Text ?? string.Empty,
-                NegativeOutput.Text ?? string.Empty);
+                NegativeOutput.Text ?? string.Empty, CurrentForge());
             StatusText.Text = "최근 기록에 저장했습니다.";
         }
         catch (Exception ex)
@@ -565,7 +566,11 @@ public partial class MixerView : UserControl
                 AdditionalRandomTagsText);
 
             if (refreshOutputs) SyncOutputs();
-            else CopySections.ItemsSource = ViewModel.GetCopySections();
+            else
+            {
+                CopySections.ItemsSource = ViewModel.GetCopySections();
+                SyncForge();
+            }
         }
         finally
         {
@@ -651,12 +656,77 @@ public partial class MixerView : UserControl
         randomCountCombo.SelectedItem = currentCount;
     }
 
+    private sealed class ForgeRow(ForgeRegion region, string[] choices, int choice, Action changed)
+    {
+        public ForgeRegion Region { get; } = region;
+        public string[] Choices { get; } = choices;
+        private int _choice = choice;
+        public int Choice
+        {
+            get => _choice;
+            set
+            {
+                if (value < 0 || value == _choice) return;
+                _choice = value;
+                changed();
+            }
+        }
+    }
+
+    private ForgeRow[] _forgeRows = [];
+    private ForgeSource? _restoredForge;
+
+    private ForgeSource? CurrentForge() => ForgePicker.SelectedItem is ForgeSource source
+        ? source with { Links = _forgeRows.Select(row => row.Choice - 1).ToArray(), Output = ForgeOutput.Text }
+        : null;
+
+    private void SyncForge(ForgeSource? snapshot = null)
+    {
+        var previous = ForgePicker.SelectedItem as ForgeSource;
+        var sources = ViewModel.GetForgeSources();
+        _restoredForge = snapshot;
+        if (snapshot is not null)
+            sources = [snapshot, .. sources.Where(source => source.Id != snapshot.Id)];
+        ForgePanel.Visibility = sources.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ForgePicker.ItemsSource = sources;
+        ForgePicker.SelectedItem = snapshot ?? sources.FirstOrDefault(s => s.Id == previous?.Id) ?? sources.FirstOrDefault();
+        if (sources.Length == 0) ForgeTable.ItemsSource = _forgeRows = [];
+    }
+
+    private void ForgeSourceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ForgePicker.SelectedItem is not ForgeSource source) return;
+        string[] choices = ["연결 없음", "공통", .. ViewModel.ForgeCharacters.Select((item, i) => $"{i + 1} · {item.Title}")];
+        _forgeRows = source.Regions.Select((region, i) =>
+        {
+            var link = source.Links is { } links && i < links.Length ? links[i] : i;
+            return new ForgeRow(region, choices, link + 1 < choices.Length ? link + 1 : 0, () => UpdateForgeOutput());
+        }).ToArray();
+        ForgeTable.ItemsSource = _forgeRows;
+        UpdateForgeOutput(source.Output);
+    }
+
+    private void UpdateForgeOutput(string? saved = null)
+    {
+        if (CurrentForge() is not { } source) return;
+        var text = saved ?? ViewModel.ComposeForge(source, source.Links!);
+        ForgeOutput.Text = text ?? "";
+        ForgeCopy.Tag = text;
+        ForgeCopy.IsEnabled = !string.IsNullOrEmpty(text);
+        ForgeHint.Text = (ReferenceEquals(ForgePicker.SelectedItem, _restoredForge) ? "기록에 저장된 표 · " : "") +
+            (ForgePicker.Items.Count > 1 ? "선택한 표만 사용합니다. " : "") +
+            (string.IsNullOrEmpty(text) ? "원본 Positive의 줄 수와 빈 줄을 확인하세요." :
+                $"영역 {source.Regions.Length}개 · Forge에 왼쪽부터 숫자를 직접 입력하세요.") +
+            (!ForgeRegion.CoversCanvas(source.Regions) ? " 가중치가 없는 공간이 있습니다." : "");
+    }
+
     private void SyncOutputs()
     {
         PositiveOutput.Text = ViewModel.PositiveText;
         NegativeOutput.Text = ViewModel.NegativeText;
         CopySections.ItemsSource = ViewModel.GetCopySections();
         RecomposeButton.Visibility = Visibility.Collapsed;
+        SyncForge();
     }
 
     private ListBox GetSelectedList(PromptCategory category) => category switch
