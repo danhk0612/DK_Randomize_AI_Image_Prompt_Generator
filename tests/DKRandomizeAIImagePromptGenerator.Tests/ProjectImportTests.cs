@@ -190,6 +190,73 @@ public sealed class ProjectImportTests : IDisposable
         Assert.Equal("scene (3)", added.Title);
     }
 
+    [Theory]
+    [InlineData("A")]
+    [InlineData("Z")]
+    public async Task RecursiveRootHasItsOwnDuplicateScopeRegardlessOfOrder(string project)
+    {
+        var (db, import) = await OpenAsync();
+        var relative = $"{project}/scene.txt";
+        Write(relative, One);
+        Write("middle.txt", One);
+
+        var plans = await import.PreviewFolderAsync(Root, true, Category);
+        Assert.Equal(2, plans.Count(p => p.CanImport));
+        await SaveAsync(import, plans);
+
+        SqliteConnection.ClearAllPools();
+        (db, import) = await OpenAsync();
+        await CheckStored(db, "middle", "middle.txt", One, "한글 메모", null);
+        await CheckStored(db, "scene", relative, One, "한글 메모", project);
+        var again = await import.PreviewFolderAsync(Root, true, Category);
+        Assert.Equal(2, again.Count);
+        Assert.All(again, plan =>
+        {
+            Assert.False(plan.CanImport);
+            Assert.NotNull(plan.Match);
+            Assert.True(plan.Match.IsExact);
+            Assert.Equal(plan.Project, plan.Match.Item.SourceProject);
+        });
+    }
+
+    [Fact]
+    public async Task OrdinaryImportsStillCompareAgainstProjectItems()
+    {
+        var (_, import) = await OpenAsync();
+        Write("A/scene.txt", One);
+        await SaveAsync(import, await import.PreviewFolderAsync(Root, true, Category));
+        var path = Write("middle.txt", One);
+
+        var file = Assert.Single(await import.PreviewAsync([path], Category));
+        var folder = Assert.Single(await import.PreviewFolderAsync(Root, false, Category));
+        Assert.All(new[] { file, folder }, plan =>
+        {
+            Assert.False(plan.CanImport);
+            Assert.Equal("A", plan.Match?.Item.SourceProject);
+        });
+    }
+
+    [Fact]
+    public async Task OrdinaryOverwriteReplacesProjectSourceAndTags()
+    {
+        var (db, import) = await OpenAsync();
+        Write("A/scene.txt", One, tags: "old");
+        await SaveAsync(import, await import.PreviewFolderAsync(Root, true, Category));
+        var original = Assert.Single(await db.SearchAsync(Category));
+        Assert.Equal("A", original.SourceProject);
+        Assert.Contains("old", original.Tags);
+
+        var path = Write("scene.txt", Two);
+        var plan = Assert.Single(await import.PreviewAsync([path], Category));
+        await import.ImportAsync(plan, Category, PromptImportConflictMode.Overwrite);
+
+        var stored = Assert.Single(await db.SearchAsync(Category));
+        Assert.Equal(original.Id, stored.Id);
+        Assert.Null(stored.SourceProject);
+        Assert.Empty(stored.Tags);
+        Assert.Equal(Two.ReplaceLineEndings(Environment.NewLine), stored.PositivePrompt);
+    }
+
     [Fact]
     public async Task TagsAreNotProvenanceAndGapsAreReused()
     {

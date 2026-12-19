@@ -109,9 +109,10 @@ public sealed class PromptImportService
                     ForgeRegions = category == PromptCategory.Additional ? preview.ForgeRegions : []
                 };
 
-                // Exclusion is scoped to the source project, never to an editable tag.
-                var scope = project is null ? pool.AsEnumerable() : pool.Where(item =>
-                    string.Equals(item.SourceProject, project, StringComparison.OrdinalIgnoreCase));
+                // In recursive imports, null is the root's own scope, not a wildcard.
+                var scope = recursive
+                    ? pool.Where(item => string.Equals(item.SourceProject, project, StringComparison.OrdinalIgnoreCase))
+                    : pool;
                 var match = duplicates.FindBestMatch(candidate.PositivePrompt, candidate.NegativePrompt,
                     scope, regions: candidate.ForgeRegions);
                 if (match is not { IsExact: true })
