@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.6.1 — 2027-01-01
+
+- Type a partial tag or pick one from the Prompt Library filter. Both the filter and editor list tags by usage across the entire category and show prompt counts.
+- Add existing tags to a new or edited prompt without replacing typed tags or adding case-insensitive duplicates.
+- Speed up page navigation and tag searches in large libraries by selecting page IDs before loading prompt bodies and looking up matching tag IDs first.
+- Run library searches, thumbnail loading, and duplicate checks for new prompts in the background. Older searches can no longer overwrite newer results.
+- Keep the v1.6.0 database format (schema v5).
+
 ## v1.5.0 — 2026-12-19
 
 - Save optional Forge Couple Advanced regions with Additional prompts and preview overlapping areas.

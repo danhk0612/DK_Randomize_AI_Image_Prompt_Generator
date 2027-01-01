@@ -1,8 +1,10 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using DKRandomizeAIImagePromptGenerator.Data;
 using DKRandomizeAIImagePromptGenerator.Models;
 using DKRandomizeAIImagePromptGenerator.ViewModels;
 using DKRandomizeAIImagePromptGenerator.Wpf.Services;
@@ -18,6 +20,7 @@ public partial class PromptLibraryView : UserControl
     private bool _loaded;
     private bool _changingCategory;
     private bool _saving;
+    private readonly SemaphoreSlim _thumbnailSlots = new(2);
     private (string Title, string Positive, string Negative, string Tags, string Memo, ForgeRegion[] Regions) _originalFields;
     private (string, string, string, string, string, ForgeRegion[]) EditorFields =>
         (TitleBox.Text, PositiveBox.Text, NegativeBox.Text, TagsBox.Text, MemoBox.Text, _regions);
@@ -45,8 +48,8 @@ public partial class PromptLibraryView : UserControl
     {
         _loaded = true;
         ApplyResponsiveLayout(ActualWidth);
-        await RefreshAsync();
         SetGalleryMode(true);
+        await RefreshAsync();
     }
 
     private void PromptLibraryView_Unloaded(object sender, RoutedEventArgs e)
@@ -135,6 +138,60 @@ public partial class PromptLibraryView : UserControl
         ScheduleFilterRefresh();
     }
 
+    private void TagBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Down && e.SystemKey != Key.Down) return;
+        var picker = sender == TagFilterBox ? FilterTagPicker : EditorTagPicker;
+        picker.Focus();
+        picker.IsDropDownOpen = true;
+        e.Handled = true;
+    }
+
+    private async void TagPicker_Opened(object sender, EventArgs e)
+    {
+        var picker = (ComboBox)sender;
+        var repository = ((App)Application.Current).Prompts;
+        var category = ViewModel.SelectedCategory;
+        var loading = new[] { new TagUsage("불러오는 중…", 0) };
+        picker.ItemsSource = loading;
+        try
+        {
+            var tags = await Task.Run(() => repository.GetTagUsageAsync(category));
+            if (picker.ItemsSource != loading || category != ViewModel.SelectedCategory) return;
+            picker.ItemsSource = tags.Count > 0 ? tags : new[] { new TagUsage("사용 중인 태그 없음", 0) };
+        }
+        catch (Exception ex)
+        {
+            if (picker.ItemsSource != loading) return;
+            picker.IsDropDownOpen = false;
+            ShowError("태그 불러오기 실패", ex);
+        }
+    }
+
+    private void TagPicker_Closed(object sender, EventArgs e) =>
+        ((ComboBox)sender).ItemsSource = null;
+
+    private void TagPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox { SelectedItem: TagUsage { Count: > 0 } tag } picker) return;
+        var box = picker == FilterTagPicker ? TagFilterBox : TagsBox;
+        if (box == TagFilterBox)
+        {
+            box.Text = tag.Name;
+        }
+        else
+        {
+            var current = ParseTags(box.Text);
+            if (!current.Contains(tag.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                box.Text = string.Join(", ", current.Append(tag.Name));
+            }
+        }
+        picker.IsDropDownOpen = false;
+        box.Focus();
+        box.CaretIndex = box.Text.Length;
+    }
+
     private void ScheduleFilterRefresh()
     {
         _filterDebounceTimer.Stop();
@@ -163,6 +220,7 @@ public partial class PromptLibraryView : UserControl
 
         ViewModel.SortOrder = sortOrder;
         ViewModel.ResetToFirstPage();
+        _filterDebounceTimer.Stop();
         await RefreshAsync();
     }
 
@@ -204,6 +262,7 @@ public partial class PromptLibraryView : UserControl
                 return;
             }
             HideEditor();
+            _filterDebounceTimer.Stop();
             await ViewModel.SetCategoryAsync(category);
             UpdateListControls();
         }
@@ -473,12 +532,16 @@ public partial class PromptLibraryView : UserControl
 
             if (_editingItem is null)
             {
-                var existingItems = await app.Prompts.SearchAsync(
-                    ViewModel.SelectedCategory);
-                var duplicateMatch = app.PromptDuplicates.FindBestMatch(
-                    PositiveBox.Text,
-                    NegativeBox.Text,
-                    existingItems, regions: _regions);
+                var category = ViewModel.SelectedCategory;
+                var positive = PositiveBox.Text;
+                var negative = NegativeBox.Text;
+                var regions = _regions;
+                var duplicateMatch = await Task.Run(async () =>
+                {
+                    var existingItems = await app.Prompts.SearchAsync(category);
+                    return app.PromptDuplicates.FindBestMatch(
+                        positive, negative, existingItems, regions: regions);
+                });
 
                 if (duplicateMatch is { IsExact: true })
                 {
@@ -598,12 +661,12 @@ public partial class PromptLibraryView : UserControl
 
     private async void DuplicatePrompt_Click(object sender, RoutedEventArgs e)
     {
-        if (_editingItem is null) return;
+        if (_editingItem is not { } source || !await ConfirmLeaveEditorAsync()) return;
 
+        _saving = true;
+        IsEnabled = false;
         try
         {
-            var source = _editingItem;
-            if (!await ConfirmLeaveEditorAsync()) return;
             var copy = await ViewModel.DuplicateAsync(source);
             ((App)Application.Current).MainWindowInstance?.NotifyPromptChanged(copy);
             UpdateListControls();
@@ -613,6 +676,11 @@ public partial class PromptLibraryView : UserControl
         catch (Exception ex)
         {
             ShowError("프롬프트 복제 실패", ex);
+        }
+        finally
+        {
+            IsEnabled = true;
+            _saving = false;
         }
     }
 
@@ -630,6 +698,8 @@ public partial class PromptLibraryView : UserControl
             return;
         }
 
+        _saving = true;
+        IsEnabled = false;
         try
         {
             var app = (App)Application.Current;
@@ -643,6 +713,11 @@ public partial class PromptLibraryView : UserControl
         catch (Exception ex)
         {
             ShowError("프롬프트 삭제 실패", ex);
+        }
+        finally
+        {
+            IsEnabled = true;
+            _saving = false;
         }
     }
 
@@ -760,15 +835,57 @@ public partial class PromptLibraryView : UserControl
         }
     }
 
-    private void ShowImagePreview(string path)
+    private void Thumbnail_Loaded(object sender, RoutedEventArgs e) =>
+        LoadThumbnail((Image)sender);
+
+    private void Thumbnail_Changed(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        var image = (Image)sender;
+        if (e.Property == DataContextProperty) image.Source = null;
+        if (image.IsLoaded) LoadThumbnail(image);
+    }
+
+    private async void LoadThumbnail(Image image)
+    {
+        if (!image.IsVisible || image.Source is not null ||
+            image.DataContext is not PromptItem item || string.IsNullOrWhiteSpace(item.ImagePath)) return;
+
+        var images = ((App)Application.Current).Images;
+        var path = item.ImagePath;
+        await _thumbnailSlots.WaitAsync();
+        try
+        {
+            if (!image.IsVisible || image.DataContext != item || image.Source is not null) return;
+            var bitmap = await Task.Run(() => DecodeImage(images.ResolvePath(path), 300));
+            if (image.DataContext == item && item.ImagePath == path) image.Source = bitmap;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
+                                   or ArgumentException or FormatException or System.Runtime.InteropServices.COMException)
+        {
+            // A missing or unreadable thumbnail leaves the card usable.
+        }
+        finally
+        {
+            _thumbnailSlots.Release();
+        }
+    }
+
+    private static BitmapImage DecodeImage(string path, int width)
     {
         var bitmap = new BitmapImage();
         bitmap.BeginInit();
         bitmap.CacheOption = BitmapCacheOption.OnLoad;
-        bitmap.UriSource = new Uri(path, UriKind.Absolute);
+        bitmap.DecodePixelWidth = width;
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        bitmap.StreamSource = stream;
         bitmap.EndInit();
         bitmap.Freeze();
-        EditorImagePreview.Source = bitmap;
+        return bitmap;
+    }
+
+    private void ShowImagePreview(string path)
+    {
+        EditorImagePreview.Source = DecodeImage(path, 640);
         EditorImagePreview.Visibility = Visibility.Visible;
         EditorImagePlaceholder.Visibility = Visibility.Collapsed;
         RemoveImageButton.IsEnabled = true;

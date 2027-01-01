@@ -1,5 +1,6 @@
 using DKRandomizeAIImagePromptGenerator.Data;
 using DKRandomizeAIImagePromptGenerator.Models;
+using DKRandomizeAIImagePromptGenerator.ViewModels;
 using Microsoft.Data.Sqlite;
 using Xunit;
 
@@ -7,6 +8,37 @@ namespace DKRandomizeAIImagePromptGenerator.Tests;
 
 public sealed class PersistenceTests
 {
+    [Fact]
+    public async Task TagUsageCountsPromptsWithinCategoryAndReflectsEdits()
+    {
+        var (root, database) = await CreateDatabaseAsync();
+        try
+        {
+            var repository = new PromptRepository(database);
+            var first = new PromptItem { Category = PromptCategory.Character, Title = "one", Tags = ["Zoo", "alpha", "ALPHA"] };
+            var second = new PromptItem { Category = PromptCategory.Character, Title = "two", Tags = ["zoo", "beta"] };
+            await repository.CreateAsync(first);
+            await repository.CreateAsync(second);
+            await repository.CreateAsync(new PromptItem { Category = PromptCategory.Artist, Title = "other", Tags = ["beta", "style"] });
+
+            Assert.Equal([new TagUsage("Zoo", 2), new TagUsage("alpha", 1), new TagUsage("beta", 1)],
+                await repository.GetTagUsageAsync(PromptCategory.Character));
+            Assert.Empty(await repository.GetTagUsageAsync(PromptCategory.Additional));
+
+            second.Tags.Clear();
+            second.Tags.Add("alpha");
+            await repository.UpdateAsync(second);
+            Assert.Equal([new TagUsage("alpha", 2), new TagUsage("Zoo", 1)],
+                await repository.GetTagUsageAsync(PromptCategory.Character));
+            await repository.DeleteAsync(first.Id);
+            Assert.Equal([new TagUsage("alpha", 1)], await repository.GetTagUsageAsync(PromptCategory.Character));
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
     [Fact]
     public async Task SearchTreatsWildcardCharactersAsLiteralsInTextAndTags()
     {
@@ -164,6 +196,17 @@ public sealed class PersistenceTests
             Assert.Equal("Prompt 060", secondPage.Items[0].Title);
             Assert.Equal("Prompt 064", secondPage.Items[^1].Title);
             Assert.Equal(["Even"], secondPage.Items[0].Tags);
+
+            Assert.Equal([new TagUsage("Even", 33), new TagUsage("Odd", 32)],
+                await repository.GetTagUsageAsync(PromptCategory.Character));
+            var library = new PromptLibraryViewModel(repository);
+            await library.GoToPageAsync(1);
+            Assert.Equal(5, library.Items.Count);
+            library.TagFilter = "ve";
+            await library.RefreshAsync();
+            Assert.Equal(0, library.CurrentPageIndex);
+            Assert.Equal(33, library.TotalCount);
+            Assert.All(library.Items, item => Assert.Equal(["Even"], item.Tags));
         }
         finally
         {

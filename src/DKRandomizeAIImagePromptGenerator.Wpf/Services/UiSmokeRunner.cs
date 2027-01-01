@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using DKRandomizeAIImagePromptGenerator.Data;
 using DKRandomizeAIImagePromptGenerator.Models;
@@ -191,10 +193,25 @@ public static class UiSmokeRunner
             window.LibraryNavButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await DrainUiAsync(window.Dispatcher);
             if (window.PageHost.Content is not PromptLibraryView library ||
-                library.GalleryListBox.Items.Count == 0)
+                !await WaitUntilAsync(() => library.GalleryListBox.Items.Count == 3))
             {
                 return false;
             }
+
+            library.TagFilterBox.Text = "mok";
+            if (!await WaitUntilAsync(() => library.ViewModel.TotalCount == 1) ||
+                library.ViewModel.Items[0].Tags.Single() != "smoke") return false;
+            if (!await WaitUntilAsync(() => HasThumbnail(library.GalleryListBox))) return false;
+            library.ListViewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!await WaitUntilAsync(() => HasThumbnail(library.DetailListBox))) return false;
+            library.GalleryViewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            library.FilterTagPicker.IsDropDownOpen = true;
+            if (!await WaitUntilAsync(() => library.FilterTagPicker.Items.Count == 3)) return false;
+            library.FilterTagPicker.SelectedIndex = 0;
+            if (library.TagFilterBox.Text != "second" ||
+                !await WaitUntilAsync(() => library.ViewModel.Items.Single().Tags.Contains("second"))) return false;
+            library.TagFilterBox.Clear();
+            if (!await WaitUntilAsync(() => library.GalleryListBox.Items.Count == 3)) return false;
 
             var libraryItem = library.ViewModel.Items
                 .FirstOrDefault(item => item.Id == missingCharacter.Id);
@@ -213,6 +230,19 @@ public static class UiSmokeRunner
             library.MemoBox.Text += " edit";
             if (!library.HasPendingEdits) return false;
             library.MemoBox.Text = libraryItem.Memo;
+            if (library.HasPendingEdits) return false;
+            var initialTags = library.TagsBox.Text;
+            library.TagsBox.Text = "직접 입력, SMOKE, ";
+            library.TagsBox.BringIntoView();
+            library.EditorTagPicker.IsDropDownOpen = true;
+            if (!await WaitUntilAsync(() => library.EditorTagPicker.Items.Count == 3)) return false;
+            library.EditorTagPicker.SelectedIndex = 0;
+            if (library.TagsBox.Text != "직접 입력, SMOKE, second" || !library.HasPendingEdits) return false;
+            library.EditorTagPicker.IsDropDownOpen = true;
+            if (!await WaitUntilAsync(() => library.EditorTagPicker.Items.Count == 3)) return false;
+            library.EditorTagPicker.SelectedIndex = 1;
+            if (library.TagsBox.Text != "직접 입력, SMOKE, second") return false;
+            library.TagsBox.Text = initialTags;
             if (library.HasPendingEdits) return false;
             library.AddToMixerButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await DrainUiAsync(window.Dispatcher);
@@ -305,13 +335,31 @@ public static class UiSmokeRunner
             window.LibraryNavButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await DrainUiAsync(window.Dispatcher);
             var pagedLibrary = (PromptLibraryView)window.PageHost.Content;
-            if (pagedLibrary.NextPageButton.IsEnabled) return false;
+            if (!await WaitUntilAsync(() => pagedLibrary.GalleryListBox.Items.Count == 60) ||
+                pagedLibrary.NextPageButton.IsEnabled) return false;
             pagedLibrary.GalleryListBox.SelectedIndex = 0;
             pagedLibrary.DuplicateButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await DrainUiAsync(window.Dispatcher);
-            return pagedLibrary.NextPageButton.IsEnabled &&
-                   pagedLibrary.PageRangeText.Text.Contains("61") &&
-                   pagedLibrary.PageNumberPanel.Children.Count == 2;
+            if (!await WaitUntilAsync(() => pagedLibrary.NextPageButton.IsEnabled) ||
+                !pagedLibrary.PageRangeText.Text.Contains("61") ||
+                pagedLibrary.PageNumberPanel.Children.Count != 2) return false;
+
+            pagedLibrary.NewPromptButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            pagedLibrary.TitleBox.Text = "Mixed tags";
+            pagedLibrary.PositiveBox.Text = "new unique prompt";
+            pagedLibrary.TagsBox.Text = "직접 입력";
+            pagedLibrary.EditorTagPicker.IsDropDownOpen = true;
+            if (!await WaitUntilAsync(() => pagedLibrary.EditorTagPicker.Items.Count == 3)) return false;
+            pagedLibrary.EditorTagPicker.SelectedIndex = 2;
+            pagedLibrary.SavePromptButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!await WaitUntilAsync(() => pagedLibrary.ViewModel.TotalCount == 62)) return false;
+            var saved = await app.Prompts.GetByTitleAsync(PromptCategory.Character, "Mixed tags");
+            if (saved is null || !saved.Tags.SequenceEqual(["third", "직접 입력"])) return false;
+            pagedLibrary.FilterTagPicker.IsDropDownOpen = true;
+            if (!await WaitUntilAsync(() => pagedLibrary.FilterTagPicker.Items.Count == 4)) return false;
+            var topTag = pagedLibrary.FilterTagPicker.Items[0];
+            pagedLibrary.FilterTagPicker.IsDropDownOpen = false;
+            return topTag is TagUsage { Name: "third", Count: 2 };
         }
         catch
         {
@@ -382,6 +430,12 @@ public static class UiSmokeRunner
             Memo = "character memo"
         };
         character.Tags.Add("smoke");
+        character.ImagePath = Path.Combine("images", "smoke.png");
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(
+            BitmapSource.Create(2, 1, 96, 96, PixelFormats.Rgb24, null,
+                new byte[] { 15, 60, 150, 50, 210, 100 }, 6)));
+        using (var output = File.Create(app.Images.ResolvePath(character.ImagePath))) png.Save(output);
 
         var characterSecond = new PromptItem
         {
@@ -489,6 +543,27 @@ public static class UiSmokeRunner
         var after = Keyboard.FocusedElement;
 
         return moved && before is not null && after is not null && !ReferenceEquals(before, after);
+    }
+
+    private static bool HasThumbnail(DependencyObject parent)
+    {
+        if (parent is Image { Source: BitmapSource { IsFrozen: true }, IsVisible: true }) return true;
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            if (HasThumbnail(VisualTreeHelper.GetChild(parent, index))) return true;
+        }
+        return false;
+    }
+
+    private static async Task<bool> WaitUntilAsync(Func<bool> ready)
+    {
+        var deadline = Environment.TickCount64 + 5000;
+        while (!ready())
+        {
+            if (Environment.TickCount64 >= deadline) return false;
+            await Task.Delay(20);
+        }
+        return true;
     }
 
     private static async Task DrainUiAsync(Dispatcher dispatcher)

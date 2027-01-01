@@ -9,6 +9,7 @@ public sealed class PromptLibraryViewModel
     public const int PageSize = 60;
 
     private readonly PromptRepository _repository;
+    private int _refreshVersion;
 
     public PromptLibraryViewModel(PromptRepository repository)
     {
@@ -46,11 +47,17 @@ public sealed class PromptLibraryViewModel
         }
 
         SelectedCategory = category;
+        Items.Clear();
+        TotalCount = 0;
         ResetToFirstPage();
         await RefreshAsync();
     }
 
-    public void ResetToFirstPage() => CurrentPageIndex = 0;
+    public void ResetToFirstPage()
+    {
+        _refreshVersion++;
+        CurrentPageIndex = 0;
+    }
 
     public async Task GoToPageAsync(int pageIndex)
     {
@@ -70,21 +77,29 @@ public sealed class PromptLibraryViewModel
 
     public async Task RefreshAsync()
     {
-        var page = await LoadCurrentPageAsync();
-        TotalCount = page.TotalCount;
+        var version = ++_refreshVersion;
+        var category = SelectedCategory;
+        var search = SearchText;
+        var tag = TagFilter;
+        var order = SortOrder;
+        var index = CurrentPageIndex;
 
-        var lastPageIndex =
-            TotalCount == 0
-                ? 0
-                : (TotalCount - 1) / PageSize;
+        // SQLite reads run synchronously. Only publish the most recent request on the UI thread.
+        Task<PromptSearchPage> LoadPageAsync(int pageIndex) =>
+            Task.Run(() => _repository.SearchPageAsync(category, search, tag, order, pageIndex, PageSize));
 
-        if (CurrentPageIndex > lastPageIndex)
+        var page = await LoadPageAsync(index);
+        if (version != _refreshVersion) return;
+        var lastPageIndex = Math.Max(0, page.TotalCount - 1) / PageSize;
+        if (index > lastPageIndex)
         {
-            CurrentPageIndex = lastPageIndex;
-            page = await LoadCurrentPageAsync();
-            TotalCount = page.TotalCount;
+            index = lastPageIndex;
+            page = await LoadPageAsync(index);
+            if (version != _refreshVersion) return;
         }
 
+        CurrentPageIndex = index;
+        TotalCount = page.TotalCount;
         Items.Clear();
         foreach (var item in page.Items)
         {
@@ -165,15 +180,6 @@ public sealed class PromptLibraryViewModel
         await _repository.DeleteAsync(item.Id);
         await RefreshAsync();
     }
-
-    private Task<PromptSearchPage> LoadCurrentPageAsync() =>
-        _repository.SearchPageAsync(
-            SelectedCategory,
-            SearchText,
-            TagFilter,
-            SortOrder,
-            CurrentPageIndex,
-            PageSize);
 
     private static IEnumerable<string> NormalizeTags(IEnumerable<string> tags) =>
         tags.Select(tag => tag.Trim())

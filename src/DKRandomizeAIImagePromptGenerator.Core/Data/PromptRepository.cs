@@ -9,6 +9,8 @@ public sealed record PromptSearchPage(
     IReadOnlyList<PromptItem> Items,
     int TotalCount);
 
+public sealed record TagUsage(string Name, int Count);
+
 public sealed class PromptRepository
 {
     private readonly DatabaseService _database;
@@ -57,43 +59,46 @@ public sealed class PromptRepository
 
         await using var connection = await _database.OpenConnectionAsync(cancellationToken);
 
-        await using var countCommand = connection.CreateCommand();
-        var countConditions = AddSearchFilters(
-            countCommand,
-            category,
-            searchText,
-            tag);
-        countCommand.CommandText = $"""
+        await using var command = connection.CreateCommand();
+        var conditions = AddSearchFilters(command, category, searchText, tag);
+        var where = conditions.Count == 0 ? string.Empty : "WHERE " + string.Join(" AND ", conditions);
+        command.CommandText = $"""
             SELECT COUNT(*)
             FROM PromptItems p
-            {(countConditions.Count == 0 ? string.Empty : "WHERE " + string.Join(" AND ", countConditions))};
+            {where};
             """;
 
         var totalCount = Convert.ToInt32(
-            await countCommand.ExecuteScalarAsync(cancellationToken));
+            await command.ExecuteScalarAsync(cancellationToken));
 
-        if (totalCount == 0)
+        var offset = (long)pageIndex * pageSize;
+        if (offset >= totalCount)
         {
-            return new PromptSearchPage([], 0);
+            return new PromptSearchPage([], totalCount);
         }
 
-        await using var command = connection.CreateCommand();
-        var conditions = AddSearchFilters(
-            command,
-            category,
-            searchText,
-            tag);
-        command.Parameters.AddWithValue("@pageSize", pageSize);
-        command.Parameters.AddWithValue(
-            "@offset",
-            checked((long)pageIndex * pageSize));
+        var order = GetOrderByClause(sortOrder) + ", p.rowid ASC";
+        if (pageSize < totalCount)
+        {
+            // Sort only keys and row IDs. Fetch large prompt bodies for the requested page.
+            where = $"""
+                WHERE p.rowid IN (
+                    SELECT p.rowid FROM PromptItems p
+                    {where}
+                    ORDER BY {order}
+                    LIMIT @pageSize OFFSET @offset
+                )
+                """;
+            command.Parameters.AddWithValue("@pageSize", pageSize);
+            command.Parameters.AddWithValue("@offset", offset);
+        }
+
         command.CommandText = $"""
             SELECT p.Id, p.Category, p.Title, p.PositivePrompt, p.NegativePrompt,
                    p.Memo, p.ImagePath, p.CreatedAtUtc, p.UpdatedAtUtc, p.ForgeRegionsJson, p.SourceProject
             FROM PromptItems p
-            {(conditions.Count == 0 ? string.Empty : "WHERE " + string.Join(" AND ", conditions))}
-            ORDER BY {GetOrderByClause(sortOrder)}
-            LIMIT @pageSize OFFSET @offset;
+            {where}
+            ORDER BY {order};
             """;
 
         var items = new List<PromptItem>();
@@ -105,9 +110,38 @@ public sealed class PromptRepository
         }
 
         await reader.DisposeAsync();
-        await LoadTagsAsync(connection, items, cancellationToken);
+        foreach (var batch in items.Chunk(400))
+        {
+            await LoadTagsAsync(connection, batch, cancellationToken);
+        }
 
         return new PromptSearchPage(items, totalCount);
+    }
+
+    public async Task<IReadOnlyList<TagUsage>> GetTagUsageAsync(
+        PromptCategory category, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _database.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT t.Name, usage.Total
+            FROM (
+                SELECT pt.TagId, COUNT(*) AS Total
+                FROM PromptItems p JOIN PromptTags pt ON pt.PromptId = p.Id
+                WHERE p.Category = @category
+                GROUP BY pt.TagId
+            ) usage JOIN Tags t ON t.Id = usage.TagId
+            ORDER BY usage.Total DESC, t.NormalizedName;
+            """;
+        command.Parameters.AddWithValue("@category", (int)category);
+
+        var tags = new List<TagUsage>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            tags.Add(new TagUsage(reader.GetString(0), reader.GetInt32(1)));
+        }
+        return tags;
     }
 
     public async Task<PromptItem?> GetByTitleAsync(
@@ -277,7 +311,9 @@ public sealed class PromptRepository
 
         if (category is not null)
         {
-            conditions.Add("p.Category = @category");
+            // With a tag filter, let SQLite look up matching prompt IDs instead of
+            // walking every prompt in the category index (unary + excludes that index).
+            conditions.Add(string.IsNullOrWhiteSpace(tag) ? "p.Category = @category" : "+p.Category = @category");
             command.Parameters.AddWithValue("@category", (int)category.Value);
         }
 
@@ -292,8 +328,12 @@ public sealed class PromptRepository
 
         if (!string.IsNullOrWhiteSpace(tag))
         {
-            conditions.Add(
-                "EXISTS (SELECT 1 FROM PromptTags pt JOIN Tags t ON t.Id = pt.TagId WHERE pt.PromptId = p.Id AND t.NormalizedName LIKE @tag ESCAPE '!')");
+            conditions.Add("""
+                p.Id IN (
+                    SELECT pt.PromptId FROM PromptTags pt
+                    WHERE pt.TagId IN (SELECT Id FROM Tags WHERE NormalizedName LIKE @tag ESCAPE '!')
+                )
+                """);
             command.Parameters.AddWithValue(
                 "@tag",
                 LiteralSubstring(NormalizeTag(tag)));
